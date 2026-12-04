@@ -43,6 +43,20 @@ jobs:
       - name: Wrap it in the app bundle
         run: ./dist/bundle-macos.sh build/xcpuz
 
+      # The bundle script falls back to building for the host when it is given
+      # no binary it can use, which would ship a thin build under a name that
+      # promises a fat one. Check the bundle itself rather than the input.
+      - name: Check the bundled binary really is universal
+        run: |
+          slices=$(lipo -archs dist/X-CPU-Z.app/Contents/MacOS/xcpuz)
+          echo "slices: $slices"
+          case "$slices" in
+            *arm64*) ;; *) echo "::error::no arm64 slice" >&2; exit 1 ;;
+          esac
+          case "$slices" in
+            *x86_64*) ;; *) echo "::error::no x86_64 slice" >&2; exit 1 ;;
+          esac
+
       # ditto preserves the bundle bit and the ad-hoc signature; zip does not.
       # The app ships on its own, so the download opens with a double-click.
       - name: Package
