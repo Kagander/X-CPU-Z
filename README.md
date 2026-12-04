@@ -8,7 +8,25 @@ from CPU-Z's own dialog templates.
 
 ![The CPU tab](docs/cpu-tab.png)
 
-## Quick start
+## Download
+
+Built archives are attached to each
+[release](https://github.com/Kagander/X-CPU-Z/releases): one universal macOS
+bundle, and Windows for x64 and arm64.
+
+The macOS bundle is ad-hoc signed rather than signed with a Developer ID, so
+Gatekeeper quarantines it and says it is damaged. It is not damaged; that is
+what macOS says about any unsigned download. Clear the quarantine flag once,
+after moving it where you want it:
+
+```
+xattr -dr com.apple.quarantine /Applications/X-CPU-Z.app
+```
+
+Building from source avoids this entirely, because the bundle is then never
+marked as having come from the internet.
+
+## Build from source
 
 Needs a recent stable Rust toolchain. On Linux the GUI also needs the X11 or
 Wayland development packages and `libxkbcommon` (on Debian and Ubuntu:
@@ -222,7 +240,7 @@ crates/xcpuz-gui/
 `x86.rs` and `arm.rs` compile on every target and degrade to returning nothing
 off their architecture, so backends need no `cfg` of their own.
 
-## Build
+## Building the macOS bundle
 
 A bare Mach-O draws a window but stays a faceless process, which is what the
 bundle script is for. The crate, the binary and the bundle identifier stay
