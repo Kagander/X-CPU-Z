@@ -36,6 +36,11 @@
 //! implementation**, so a comparison is only meaningful against a Windows run
 //! of the non-AVX benchmark version.
 
+// The float literals below are the exact f32 constants recovered from CPU-Z's
+// compiled binary, at the addresses this file records; truncating them would
+// destroy what the file exists to document.
+#![allow(clippy::excessive_precision)]
+
 /// Entries in the gradient lookup table.
 const GRAD_LEN: usize = 4096;
 
@@ -72,17 +77,39 @@ const INV_1024: f32 = 0.0009765625;
 
 /// Octave weights of the 10-octave field, absolute-value accumulator.
 const W_ABS: [f32; 10] = [
-    0.8, 0.56, 0.392, 0.2744, 0.19208, 0.1344_5599, 0.0941_1919, 0.0658_8344, 0.0461_1840,
+    0.8,
+    0.56,
+    0.392,
+    0.2744,
+    0.19208,
+    0.1344_5599,
+    0.0941_1919,
+    0.0658_8344,
+    0.0461_1840,
     0.0322_8288,
 ];
 /// Octave weights of the 10-octave field, signed accumulator.
 const W_SIGNED: [f32; 10] = [
-    0.7, 0.42, 0.252, 0.1512, 0.0907_2002, 0.0544_3202, 0.0326_5921, 0.0195_9553, 0.0117_5732,
+    0.7,
+    0.42,
+    0.252,
+    0.1512,
+    0.0907_2002,
+    0.0544_3202,
+    0.0326_5921,
+    0.0195_9553,
+    0.0117_5732,
     0.0070_5439,
 ];
 /// Octave weights of the 7-octave field.
 const W_FBM: [f32; 7] = [
-    0.4, 0.144, 0.0864, 0.05184, 0.0311_0401, 0.0186_6240, 0.0111_9744,
+    0.4,
+    0.144,
+    0.0864,
+    0.05184,
+    0.0311_0401,
+    0.0186_6240,
+    0.0111_9744,
 ];
 
 /// Every octave scales its sample by this before weighting.
@@ -209,13 +236,7 @@ pub fn field_b(table: &[f32; GRAD_LEN], px: i32, py: i32) -> f32 {
 
 #[inline(always)]
 fn saturate(v: f32) -> f32 {
-    if v < 0.0 {
-        0.0
-    } else if v > 1.0 {
-        1.0
-    } else {
-        v
-    }
+    v.clamp(0.0, 1.0)
 }
 
 /// One pixel: both fields, blended and clamped the way the tile loop does.
@@ -373,8 +394,15 @@ mod tests {
         // is an exceptional machine; an ordinary one sits well short, which is
         // the behaviour that makes the bar informative at a glance.
         let frac = |s: f64| s / BAR_FULL_SCALE;
-        assert!(frac(677.0) < 0.1, "a single-thread score should be a short bar");
-        assert!((0.2..0.5).contains(&frac(4000.0)), "multi: {}", frac(4000.0));
+        assert!(
+            frac(677.0) < 0.1,
+            "a single-thread score should be a short bar"
+        );
+        assert!(
+            (0.2..0.5).contains(&frac(4000.0)),
+            "multi: {}",
+            frac(4000.0)
+        );
         assert!(frac(BAR_FULL_SCALE) == 1.0);
     }
 

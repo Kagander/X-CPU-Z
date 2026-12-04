@@ -296,11 +296,26 @@ mod tests {
 
     #[test]
     fn amd_families_resolve_by_model_range() {
-        assert_eq!(x86_codename("AuthenticAMD", 0x17, 0x71), Some("Zen 2 (Matisse)"));
-        assert_eq!(x86_codename("AuthenticAMD", 0x19, 0x21), Some("Zen 3 (Vermeer)"));
-        assert_eq!(x86_codename("AuthenticAMD", 0x19, 0x61), Some("Zen 4 (Raphael)"));
-        assert_eq!(x86_codename("AuthenticAMD", 0x1A, 0x44), Some("Zen 5 (Granite Ridge)"));
-        assert_eq!(x86_codename("AuthenticAMD", 0x0F, 0x04), Some("K8 (Hammer)"));
+        assert_eq!(
+            x86_codename("AuthenticAMD", 0x17, 0x71),
+            Some("Zen 2 (Matisse)")
+        );
+        assert_eq!(
+            x86_codename("AuthenticAMD", 0x19, 0x21),
+            Some("Zen 3 (Vermeer)")
+        );
+        assert_eq!(
+            x86_codename("AuthenticAMD", 0x19, 0x61),
+            Some("Zen 4 (Raphael)")
+        );
+        assert_eq!(
+            x86_codename("AuthenticAMD", 0x1A, 0x44),
+            Some("Zen 5 (Granite Ridge)")
+        );
+        assert_eq!(
+            x86_codename("AuthenticAMD", 0x0F, 0x04),
+            Some("K8 (Hammer)")
+        );
     }
 
     #[test]

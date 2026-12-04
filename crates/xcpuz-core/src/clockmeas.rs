@@ -99,7 +99,11 @@ fn dependent_chain(iterations: u64) -> u64 {
 
 /// Is a measurement meaningful on this target?
 pub const fn supported() -> bool {
-    cfg!(any(target_arch = "aarch64", target_arch = "x86_64", target_arch = "x86"))
+    cfg!(any(
+        target_arch = "aarch64",
+        target_arch = "x86_64",
+        target_arch = "x86"
+    ))
 }
 
 /// Measure the core clock in MHz.

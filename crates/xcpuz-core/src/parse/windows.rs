@@ -12,7 +12,9 @@
 //! against the `windows-sys` definition, so a target whose layout differs
 //! fails to build instead of misreading the records.
 
-use crate::model::{CacheKind, CacheLevel, CoreCluster, Field, MemoryModule, Missing, SystemReport};
+use crate::model::{
+    CacheKind, CacheLevel, CoreCluster, Field, MemoryModule, Missing, SystemReport,
+};
 
 // ------------------------------------------------------------ registry values
 //
@@ -56,7 +58,9 @@ pub fn decode_sz(bytes: &[u8]) -> Option<String> {
         return None;
     }
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
@@ -214,11 +218,9 @@ pub fn is_adapter_subkey(name: &str) -> bool {
 /// size the reason is kept, and a value that was read but was zero is reported
 /// as not reported rather than as a denial.
 pub fn vram_bytes(qword: Result<u64, Missing>, legacy: Result<u64, Missing>) -> Field<u64> {
-    for v in [&qword, &legacy] {
-        if let Ok(v) = v {
-            if *v > 0 {
-                return Field::os(*v);
-            }
+    for v in [&qword, &legacy].into_iter().flatten() {
+        if *v > 0 {
+            return Field::os(*v);
         }
     }
     match (qword, legacy) {
@@ -1115,8 +1117,7 @@ pub fn decode_smbios(raw: &[u8]) -> Result<SmbiosFacts, Missing> {
                         configured_mhz,
                     } => {
                         if let Some(mhz) = configured_mhz {
-                            let best =
-                                facts.memory.configured_mhz.map_or(mhz, |b: f64| b.max(mhz));
+                            let best = facts.memory.configured_mhz.map_or(mhz, |b: f64| b.max(mhz));
                             facts.memory.configured_mhz = Some(best);
                         }
                         if let Some(kind) = module.kind.value() {
@@ -1124,7 +1125,7 @@ pub fn decode_smbios(raw: &[u8]) -> Result<SmbiosFacts, Missing> {
                                 facts.memory.kinds.push(kind.clone());
                             }
                         }
-                        facts.memory.modules.push(module);
+                        facts.memory.modules.push(*module);
                     }
                     Slot::Empty => {}
                     Slot::Unreadable => facts.memory.unreadable += 1,
@@ -1260,7 +1261,7 @@ fn speed_mhz(raw: Option<u16>) -> Option<f64> {
 enum Slot {
     /// A populated slot, with the configured clock the device reported.
     Module {
-        module: MemoryModule,
+        module: Box<MemoryModule>,
         configured_mhz: Option<f64>,
     },
     /// A slot with nothing in it.
@@ -1384,7 +1385,7 @@ fn decode_memory_device(s: &SmbiosStruct<'_>, index: usize) -> Slot {
         registered,
     };
     Slot::Module {
-        module,
+        module: Box::new(module),
         configured_mhz,
     }
 }
@@ -1410,7 +1411,11 @@ pub fn socket_total(
     if processors.is_empty() {
         return None;
     }
-    processors.iter().map(pick).sum::<Option<u32>>().filter(|&n| n > 0)
+    processors
+        .iter()
+        .map(pick)
+        .sum::<Option<u32>>()
+        .filter(|&n| n > 0)
 }
 
 /// A firmware string and the registry's copy of it, reconciled.
@@ -1543,7 +1548,9 @@ pub fn apply_smbios(r: &mut SystemReport, f: &SmbiosFacts, on_x86: bool) {
             }
         }
         if let Some(code) = cpu.family_code {
-            r.note(format!("SMBIOS type 4 processor family code: 0x{code:02X}."));
+            r.note(format!(
+                "SMBIOS type 4 processor family code: 0x{code:02X}."
+            ));
         }
         if !r.clocks.max_mhz.is_known() {
             if let Some(mhz) = cpu.max_mhz {
@@ -1607,7 +1614,9 @@ pub fn apply_smbios(r: &mut SystemReport, f: &SmbiosFacts, on_x86: bool) {
         let checked = cross_check(field.clone(), firmware);
         *field = checked.field;
         if let Some((registry, firmware)) = checked.disagreement {
-            differ.push(format!("{what}: registry \"{registry}\", SMBIOS \"{firmware}\""));
+            differ.push(format!(
+                "{what}: registry \"{registry}\", SMBIOS \"{firmware}\""
+            ));
         }
     };
     merge(
@@ -1615,7 +1624,11 @@ pub fn apply_smbios(r: &mut SystemReport, f: &SmbiosFacts, on_x86: bool) {
         f.board.manufacturer.clone(),
         "board manufacturer",
     );
-    merge(&mut r.mainboard.model, f.board.product.clone(), "board model");
+    merge(
+        &mut r.mainboard.model,
+        f.board.product.clone(),
+        "board model",
+    );
     merge(
         &mut r.mainboard.revision,
         f.board.version.clone(),
@@ -1774,7 +1787,10 @@ mod tests {
     fn numeric_values_decode_from_every_form_a_driver_uses() {
         assert_eq!(decode_dword(&[0xE8, 0x0B, 0x00, 0x00]), Some(3048));
         assert_eq!(decode_dword(&[0x01, 0x02]), None);
-        assert_eq!(decode_number(REG_DWORD, &[0x00, 0x10, 0x00, 0x00]), Some(4096));
+        assert_eq!(
+            decode_number(REG_DWORD, &[0x00, 0x10, 0x00, 0x00]),
+            Some(4096)
+        );
         // 8 GB of VRAM as a REG_QWORD.
         assert_eq!(
             decode_number(REG_QWORD, &[0, 0, 0, 0, 2, 0, 0, 0]),
@@ -1785,9 +1801,15 @@ mod tests {
             decode_number(REG_BINARY, &[0, 0, 0, 0, 2, 0, 0, 0]),
             Some(8 * 1024 * 1024 * 1024)
         );
-        assert_eq!(decode_number(REG_BINARY, &[0x00, 0x00, 0x00, 0x40]), Some(1 << 30));
+        assert_eq!(
+            decode_number(REG_BINARY, &[0x00, 0x00, 0x00, 0x40]),
+            Some(1 << 30)
+        );
         // A decimal string, which a few drivers use for MemorySize.
-        assert_eq!(decode_number(REG_SZ, b"2\x004\x000\x000\x00\0\0"), Some(2400));
+        assert_eq!(
+            decode_number(REG_SZ, b"2\x004\x000\x000\x00\0\0"),
+            Some(2400)
+        );
         // Lengths that match no form are refused rather than zero-extended.
         assert_eq!(decode_number(REG_BINARY, &[1, 2, 3]), None);
     }
@@ -1823,8 +1845,14 @@ mod tests {
             Field::os("0x000000EA".to_string())
         );
         // Read, but says nothing: zero, or a length this does not decode.
-        assert_eq!(microcode_revision_field(Ok(vec![0; 8])), Field::not_reported());
-        assert_eq!(microcode_revision_field(Ok(vec![1, 2, 3])), Field::not_reported());
+        assert_eq!(
+            microcode_revision_field(Ok(vec![0; 8])),
+            Field::not_reported()
+        );
+        assert_eq!(
+            microcode_revision_field(Ok(vec![1, 2, 3])),
+            Field::not_reported()
+        );
         // A denial is a privilege problem, not a missing driver, and an absent
         // value is neither. Replacing either with "needs driver" would send a
         // reader after a driver that would not produce the value.
@@ -1846,7 +1874,10 @@ mod tests {
     fn processor_identifier_splits_on_both_architectures() {
         let x = parse_identifier("Intel64 Family 6 Model 158 Stepping 9");
         assert_eq!(x.description, "Intel64");
-        assert_eq!((x.family, x.model, x.stepping), (Some(6), Some(158), Some(9)));
+        assert_eq!(
+            (x.family, x.model, x.stepping),
+            (Some(6), Some(158), Some(9))
+        );
         assert_eq!(x.revision, None);
 
         let a = parse_identifier("ARMv8 (64-bit) Family 8 Model 0 Revision 3");
@@ -1959,7 +1990,13 @@ mod tests {
         r
     }
 
-    fn cache_record(level: u8, kind: i32, size_bytes: u32, assoc: u8, masks: &[(u16, u64)]) -> Vec<u8> {
+    fn cache_record(
+        level: u8,
+        kind: i32,
+        size_bytes: u32,
+        assoc: u8,
+        masks: &[(u16, u64)],
+    ) -> Vec<u8> {
         let n = masks.len().max(1);
         let size = RECORD_HEADER + CACHE_RELATIONSHIP_GROUP_MASK + n * GROUP_AFFINITY_SIZE;
         let mut r = vec![0u8; size];
@@ -1991,16 +2028,34 @@ mod tests {
         assert_eq!(cores.len(), 3);
         assert_eq!(cores[0].efficiency_class, 1);
         assert!(cores[0].smt);
-        assert_eq!(cores[0].affinity, vec![Affinity { group: 0, mask: 0b11 }]);
+        assert_eq!(
+            cores[0].affinity,
+            vec![Affinity {
+                group: 0,
+                mask: 0b11
+            }]
+        );
         assert_eq!(
             cores[1].affinity,
             vec![
-                Affinity { group: 0, mask: 0b100 },
-                Affinity { group: 1, mask: 0b1 },
+                Affinity {
+                    group: 0,
+                    mask: 0b100
+                },
+                Affinity {
+                    group: 1,
+                    mask: 0b1
+                },
             ]
         );
         assert!(!cores[1].smt);
-        assert_eq!(cores[2].affinity, vec![Affinity { group: 1, mask: 0b10 }]);
+        assert_eq!(
+            cores[2].affinity,
+            vec![Affinity {
+                group: 1,
+                mask: 0b10
+            }]
+        );
         assert!(spans_multiple_groups(&cores));
     }
 
@@ -2052,7 +2107,10 @@ mod tests {
         // Nothing to walk: a report must say the enumeration produced nothing
         // rather than publish zero cores as a reading.
         assert!(matches!(parse_core_records(&[]), Err(Missing::Error(_))));
-        assert!(matches!(parse_core_records(&[0; 4]), Err(Missing::Error(_))));
+        assert!(matches!(
+            parse_core_records(&[0; 4]),
+            Err(Missing::Error(_))
+        ));
         assert!(matches!(parse_cache_records(&[]), Err(Missing::Error(_))));
     }
 
@@ -2070,7 +2128,13 @@ mod tests {
         // carries one mask.
         let buf = core_record(0, false, &[(0, 0b1010)], 0);
         let cores = parse_core_records(&buf).unwrap();
-        assert_eq!(cores[0].affinity, vec![Affinity { group: 0, mask: 0b1010 }]);
+        assert_eq!(
+            cores[0].affinity,
+            vec![Affinity {
+                group: 0,
+                mask: 0b1010
+            }]
+        );
 
         // A count larger than the record's own length is not believed.
         let buf = core_record(0, false, &[(0, 0b1)], 9);
@@ -2088,7 +2152,13 @@ mod tests {
         assert_eq!(recs[0].size_bytes, 2 * 1024 * 1024);
         assert_eq!(recs[0].associativity, 16);
         assert_eq!(recs[0].line_bytes, 64);
-        assert_eq!(recs[0].affinity, vec![Affinity { group: 0, mask: 0b11 }]);
+        assert_eq!(
+            recs[0].affinity,
+            vec![Affinity {
+                group: 0,
+                mask: 0b11
+            }]
+        );
     }
 
     // ---- aggregation
@@ -2102,8 +2172,14 @@ mod tests {
         assert_eq!(affinity_threads(&aff(0b1111)), 4);
         assert_eq!(
             affinity_threads(&[
-                Affinity { group: 0, mask: u64::MAX },
-                Affinity { group: 1, mask: 0b11 },
+                Affinity {
+                    group: 0,
+                    mask: u64::MAX
+                },
+                Affinity {
+                    group: 1,
+                    mask: 0b11
+                },
             ]),
             66
         );
@@ -2111,8 +2187,14 @@ mod tests {
         assert!(!affinity_overlaps(&aff(0b0011), &aff(0b1100)));
         // A mask in another group is not an overlap, however it looks.
         assert!(!affinity_overlaps(
-            &[Affinity { group: 0, mask: 0b1 }],
-            &[Affinity { group: 1, mask: 0b1 }]
+            &[Affinity {
+                group: 0,
+                mask: 0b1
+            }],
+            &[Affinity {
+                group: 1,
+                mask: 0b1
+            }]
         ));
     }
 
@@ -2124,7 +2206,13 @@ mod tests {
         assert_eq!(bases, vec![0, 40]);
         assert_eq!(affinity_processors(&aff(0b1001), &bases), vec![0, 3]);
         assert_eq!(
-            affinity_processors(&[Affinity { group: 1, mask: 0b101 }], &bases),
+            affinity_processors(
+                &[Affinity {
+                    group: 1,
+                    mask: 0b101
+                }],
+                &bases
+            ),
             vec![40, 42]
         );
         // Three uneven groups, as a machine with odd NUMA nodes reports.
@@ -2132,7 +2220,13 @@ mod tests {
         assert_eq!(group_bases(&[]), Vec::<u32>::new());
         // A group with no known base is dropped rather than placed at a guess.
         assert_eq!(
-            affinity_processors(&[Affinity { group: 3, mask: 0b1 }], &bases),
+            affinity_processors(
+                &[Affinity {
+                    group: 3,
+                    mask: 0b1
+                }],
+                &bases
+            ),
             Vec::<u32>::new()
         );
     }
@@ -2289,7 +2383,11 @@ mod tests {
 
     #[test]
     fn three_class_parts_yield_three_clusters_in_descending_order() {
-        let cores = vec![core(2, 0b0000_0011), core(1, 0b0000_0100), core(0, 0b0000_1000)];
+        let cores = vec![
+            core(2, 0b0000_0011),
+            core(1, 0b0000_0100),
+            core(0, 0b0000_1000),
+        ];
         let names: Vec<String> = build_clusters(&cores, &[], &[0])
             .into_iter()
             .map(|c| c.cluster.name)
@@ -2648,7 +2746,10 @@ mod tests {
         };
         assert_eq!(by("plain").size_bytes, Field::fw(16 * 1024 * 1024 * 1024));
         assert_eq!(by("kilobytes").size_bytes, Field::fw(512 * 1024));
-        assert_eq!(by("extended").size_bytes, Field::fw(64 * 1024 * 1024 * 1024));
+        assert_eq!(
+            by("extended").size_bytes,
+            Field::fw(64 * 1024 * 1024 * 1024)
+        );
         assert_eq!(by("no size").size_bytes, Field::not_reported());
         // A structure that stops before the extended size field escapes to a
         // field that is not there, which is not a size either.
@@ -2828,7 +2929,10 @@ mod tests {
         assert_eq!(cpu.manufacturer.as_deref(), Some("GenuineIntel"));
         assert_eq!(cpu.version.as_deref(), Some("Core i7-14700K"));
         assert_eq!(cpu.family_code, Some(0xC6));
-        assert_eq!((cpu.cores, cpu.enabled_cores, cpu.threads), (Some(16), Some(16), Some(24)));
+        assert_eq!(
+            (cpu.cores, cpu.enabled_cores, cpu.threads),
+            (Some(16), Some(16), Some(24))
+        );
         assert_eq!(cpu.max_mhz, Some(5600.0));
         assert_eq!(cpu.current_mhz, Some(3400.0));
         assert_eq!(cpu.external_mhz, Some(100.0));
@@ -2864,7 +2968,10 @@ mod tests {
         let f = decode_smbios(&raw).unwrap();
         let cpu = &f.processors[0];
         assert_eq!(cpu.family_code, Some(0x0102));
-        assert_eq!((cpu.cores, cpu.enabled_cores, cpu.threads), (Some(128), Some(128), Some(256)));
+        assert_eq!(
+            (cpu.cores, cpu.enabled_cores, cpu.threads),
+            (Some(128), Some(128), Some(256))
+        );
         // Speeds the firmware did not fill in stay absent.
         assert_eq!(cpu.max_mhz, None);
         assert_eq!(cpu.external_mhz, None);
@@ -2968,7 +3075,10 @@ mod tests {
     #[test]
     fn the_table_version_is_reported_only_when_the_firmware_filled_it_in() {
         let raw = raw_table(3, 4, &[socket()]);
-        assert_eq!(decode_smbios(&raw).unwrap().version().as_deref(), Some("3.4"));
+        assert_eq!(
+            decode_smbios(&raw).unwrap().version().as_deref(),
+            Some("3.4")
+        );
         let raw = raw_table(0, 0, &[socket()]);
         assert_eq!(decode_smbios(&raw).unwrap().version(), None);
     }
@@ -3016,7 +3126,10 @@ mod tests {
                 .collect()
         };
         assert_eq!(socket_total(&with(&[Some(16)]), |c| c.cores), Some(16));
-        assert_eq!(socket_total(&with(&[Some(28), Some(28)]), |c| c.cores), Some(56));
+        assert_eq!(
+            socket_total(&with(&[Some(28), Some(28)]), |c| c.cores),
+            Some(56)
+        );
         // One socket silent means the machine's total is not knowable: 28 would
         // describe half the machine as if it were the whole of it.
         assert_eq!(socket_total(&with(&[Some(28), None]), |c| c.cores), None);
@@ -3035,7 +3148,12 @@ mod tests {
             4,
             &[
                 structure(TYPE_MEMORY_DEVICE, 0x10, &[(0x0C, w(16384))], &["DIMM A1"]),
-                structure(TYPE_PROCESSOR, 0x10, &[(0x04, b(1)), (0x05, b(3))], &["CPU0"]),
+                structure(
+                    TYPE_PROCESSOR,
+                    0x10,
+                    &[(0x04, b(1)), (0x05, b(3))],
+                    &["CPU0"],
+                ),
             ],
         );
         let f = decode_smbios(&raw).unwrap();
@@ -3050,7 +3168,10 @@ mod tests {
     fn a_placeholder_in_the_registry_mirror_loses_to_a_real_firmware_string() {
         // Windows copies the mirror from these structures, placeholder and
         // all, so "Default string" in the registry is not a value to prefer.
-        let c = cross_check(Field::os("Default string".into()), Some("PRIME B650".into()));
+        let c = cross_check(
+            Field::os("Default string".into()),
+            Some("PRIME B650".into()),
+        );
         assert_eq!(c.field, Field::fw("PRIME B650".to_string()));
         assert_eq!(c.disagreement, None);
         // With nothing better to show, the field is absent rather than holding
@@ -3082,7 +3203,12 @@ mod tests {
                     TYPE_BASEBOARD,
                     0x0F,
                     &[(0x04, b(1)), (0x05, b(2)), (0x06, b(3)), (0x07, b(4))],
-                    &["ASUSTeK COMPUTER INC.", "PRIME B650", "Rev 1.xx", "M3M0AS1234"],
+                    &[
+                        "ASUSTeK COMPUTER INC.",
+                        "PRIME B650",
+                        "Rev 1.xx",
+                        "M3M0AS1234",
+                    ],
                 ),
                 socket(),
                 structure(
@@ -3125,7 +3251,10 @@ mod tests {
         assert_eq!(r.topology.physical_cores, Field::fw(16));
         assert_eq!(r.topology.logical_cores, Field::fw(24));
 
-        assert_eq!(r.mainboard.manufacturer, Field::fw("ASUSTeK COMPUTER INC.".to_string()));
+        assert_eq!(
+            r.mainboard.manufacturer,
+            Field::fw("ASUSTeK COMPUTER INC.".to_string())
+        );
         assert_eq!(r.mainboard.model, Field::fw("PRIME B650".to_string()));
         assert_eq!(r.mainboard.revision, Field::fw("Rev 1.xx".to_string()));
         assert_eq!(r.mainboard.bios_version, Field::fw("2.21".to_string()));

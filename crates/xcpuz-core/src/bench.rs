@@ -278,7 +278,10 @@ pub fn run_phase(
                 // Each worker checks both the caller's stop flag and the local
                 // one, so a cancel reaches every thread without waiting for the
                 // duration to expire.
-                let stop = Stop { caller: stop, phase: local_stop };
+                let stop = Stop {
+                    caller: stop,
+                    phase: local_stop,
+                };
                 run_for(duration, 0x1234_5678 ^ (i as u64), &stop, &total);
             })
         })
@@ -288,8 +291,16 @@ pub fn run_phase(
     while !workers.iter().all(|w| w.is_finished()) {
         let elapsed = start.elapsed();
         let fraction = (elapsed.as_secs_f32() / duration.as_secs_f32()).min(1.0);
-        let so_far = score_of(total.load(Ordering::Relaxed), elapsed.max(Duration::from_millis(1)));
-        if !on_progress(Progress { phase, fraction, score: so_far, elapsed }) {
+        let so_far = score_of(
+            total.load(Ordering::Relaxed),
+            elapsed.max(Duration::from_millis(1)),
+        );
+        if !on_progress(Progress {
+            phase,
+            fraction,
+            score: so_far,
+            elapsed,
+        }) {
             stop.store(true, Ordering::Relaxed);
             local_stop.store(true, Ordering::Relaxed);
         }
@@ -376,7 +387,12 @@ pub fn stress(
         let elapsed = start.elapsed();
         // No completion to report, so the bar sweeps to show it is still going.
         let fraction = (elapsed.as_secs_f32() % 2.0) / 2.0;
-        if !on_progress(Progress { phase: Phase::Stress, fraction, score: 0.0, elapsed }) {
+        if !on_progress(Progress {
+            phase: Phase::Stress,
+            fraction,
+            score: 0.0,
+            elapsed,
+        }) {
             stop.store(true, Ordering::Relaxed);
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -394,7 +410,10 @@ mod tests {
     fn either_stop_flag_halts_the_workers() {
         let caller = Arc::new(AtomicBool::new(false));
         let phase = Arc::new(AtomicBool::new(false));
-        let s = Stop { caller: Arc::clone(&caller), phase: Arc::clone(&phase) };
+        let s = Stop {
+            caller: Arc::clone(&caller),
+            phase: Arc::clone(&phase),
+        };
         assert!(!s.is_set());
         phase.store(true, Ordering::Relaxed);
         assert!(s.is_set(), "the phase's own flag must stop it");
@@ -523,9 +542,19 @@ mod tests {
 
     #[test]
     fn efficiency_is_the_ratio_over_the_thread_count() {
-        let r = BenchResult { single: 100.0, multi: 400.0, threads: 8, ratio: 4.0 };
+        let r = BenchResult {
+            single: 100.0,
+            multi: 400.0,
+            threads: 8,
+            ratio: 4.0,
+        };
         assert!((r.efficiency() - 0.5).abs() < 1e-9);
-        let z = BenchResult { single: 0.0, multi: 0.0, threads: 0, ratio: 0.0 };
+        let z = BenchResult {
+            single: 0.0,
+            multi: 0.0,
+            threads: 0,
+            ratio: 0.0,
+        };
         assert_eq!(z.efficiency(), 0.0);
     }
 

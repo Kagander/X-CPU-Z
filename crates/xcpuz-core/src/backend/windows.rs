@@ -53,7 +53,9 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INVALID_FUNCTION,
     ERROR_NOT_FOUND, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, HANDLE,
 };
-use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+use windows_sys::Win32::Security::{
+    GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+};
 use windows_sys::Win32::System::Power::{
     CallNtPowerInformation, ProcessorInformation, PROCESSOR_POWER_INFORMATION,
 };
@@ -62,19 +64,19 @@ use windows_sys::Win32::System::Registry::{
     KEY_READ, REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_QWORD, REG_SZ,
 };
 use windows_sys::Win32::System::SystemInformation::{
+    CacheData, CacheInstruction, CacheTrace, CacheUnified, ComputerNameDnsHostname,
     GetComputerNameExW, GetLogicalProcessorInformationEx, GetPhysicallyInstalledSystemMemory,
-    GetSystemFirmwareTable, GlobalMemoryStatusEx, CacheData, CacheInstruction, CacheTrace,
-    CacheUnified, ComputerNameDnsHostname, CACHE_RELATIONSHIP, GROUP_AFFINITY, MEMORYSTATUSEX,
-    PROCESSOR_RELATIONSHIP, RelationCache, RelationProcessorCore, RSMB,
+    GetSystemFirmwareTable, GlobalMemoryStatusEx, RelationCache, RelationProcessorCore,
+    CACHE_RELATIONSHIP, GROUP_AFFINITY, MEMORYSTATUSEX, PROCESSOR_RELATIONSHIP, RSMB,
     SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
 };
 use windows_sys::Win32::System::Threading::{
     GetActiveProcessorCount, GetActiveProcessorGroupCount, GetCurrentProcess,
-    IsProcessorFeaturePresent, OpenProcessToken,
+    IsProcessorFeaturePresent, OpenProcessToken, PF_ARM_NEON_INSTRUCTIONS_AVAILABLE,
     PF_ARM_V81_ATOMIC_INSTRUCTIONS_AVAILABLE, PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE,
     PF_ARM_V83_JSCVT_INSTRUCTIONS_AVAILABLE, PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE,
     PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE, PF_ARM_V8_INSTRUCTIONS_AVAILABLE,
-    PF_ARM_NEON_INSTRUCTIONS_AVAILABLE, PROCESSOR_FEATURE_ID,
+    PROCESSOR_FEATURE_ID,
 };
 
 /// `GetActiveProcessorCount` over every processor group, not just the caller's.
@@ -163,7 +165,14 @@ impl RegKey {
         // SAFETY: a null data pointer with a live length asks only for the
         // size, which is the documented probe for RegQueryValueExW.
         let rc = unsafe {
-            RegQueryValueExW(self.0, n.as_ptr(), ptr::null(), &mut ty, ptr::null_mut(), &mut len)
+            RegQueryValueExW(
+                self.0,
+                n.as_ptr(),
+                ptr::null(),
+                &mut ty,
+                ptr::null_mut(),
+                &mut len,
+            )
         };
         if rc != ERROR_SUCCESS {
             return Err(p::reg_missing(rc));
@@ -194,7 +203,9 @@ impl RegKey {
     fn string(&self, name: &str) -> Result<String, Missing> {
         let (ty, bytes) = self.raw(name)?;
         if ty != REG_SZ && ty != REG_EXPAND_SZ {
-            return Err(Missing::Error(format!("{name} is registry type {ty}, not a string")));
+            return Err(Missing::Error(format!(
+                "{name} is registry type {ty}, not a string"
+            )));
         }
         p::decode_sz(&bytes).ok_or(Missing::NotReported)
     }
@@ -202,7 +213,9 @@ impl RegKey {
     fn dword(&self, name: &str) -> Result<u32, Missing> {
         let (ty, bytes) = self.raw(name)?;
         if ty != REG_DWORD {
-            return Err(Missing::Error(format!("{name} is registry type {ty}, not a DWORD")));
+            return Err(Missing::Error(format!(
+                "{name} is registry type {ty}, not a DWORD"
+            )));
         }
         p::decode_dword(&bytes).ok_or(Missing::NotReported)
     }
@@ -299,8 +312,7 @@ fn logical_processor_info(relationship: i32) -> Result<Vec<u8>, Missing> {
     let bytes = words.len() * size_of::<u64>();
     let used = (len as usize).min(bytes);
     // SAFETY: `words` owns `bytes` initialised bytes and `used <= bytes`.
-    let out =
-        unsafe { std::slice::from_raw_parts(words.as_ptr() as *const u8, used) }.to_vec();
+    let out = unsafe { std::slice::from_raw_parts(words.as_ptr() as *const u8, used) }.to_vec();
     Ok(out)
 }
 
@@ -584,10 +596,22 @@ fn arm_features_from_windows() -> Vec<String> {
         feature_present(PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE),
         "AES/SHA1/SHA2",
     );
-    push(feature_present(PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE), "CRC32");
-    push(feature_present(PF_ARM_V81_ATOMIC_INSTRUCTIONS_AVAILABLE), "LSE");
-    push(feature_present(PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE), "DotProd");
-    push(feature_present(PF_ARM_V83_JSCVT_INSTRUCTIONS_AVAILABLE), "JSCVT");
+    push(
+        feature_present(PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE),
+        "CRC32",
+    );
+    push(
+        feature_present(PF_ARM_V81_ATOMIC_INSTRUCTIONS_AVAILABLE),
+        "LSE",
+    );
+    push(
+        feature_present(PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE),
+        "DotProd",
+    );
+    push(
+        feature_present(PF_ARM_V83_JSCVT_INSTRUCTIONS_AVAILABLE),
+        "JSCVT",
+    );
     v
 }
 
@@ -662,9 +686,7 @@ fn collect_gpus(notes: &mut Vec<String>) -> Vec<Gpu> {
         out.push(gpu);
     }
     if out.is_empty() {
-        notes.push(
-            "No display adapter published a DriverDesc under its class key.".to_string(),
-        );
+        notes.push("No display adapter published a DriverDesc under its class key.".to_string());
     } else {
         notes.push(
             "Graphics data comes from the display-adapter class key: name, vendor and VRAM only. \
@@ -804,7 +826,11 @@ impl Backend for WindowsBackend {
 
         // The brand string is the better name on x86; the registry copy is the
         // only one off it, and is a useful cross-check either way.
-        if let Ok(name) = cpu0.as_ref().map_err(|m| m.clone()).and_then(|k| k.string("ProcessorNameString")) {
+        if let Ok(name) = cpu0
+            .as_ref()
+            .map_err(|m| m.clone())
+            .and_then(|k| k.string("ProcessorNameString"))
+        {
             if !r.cpu.name.is_known() {
                 r.cpu.name = Field::os(name);
             }
@@ -822,7 +848,11 @@ impl Backend for WindowsBackend {
         // ---- topology and caches
         match &self.topo {
             Some(t) => {
-                let logical: u32 = t.cores.iter().map(|c| p::affinity_threads(&c.affinity)).sum();
+                let logical: u32 = t
+                    .cores
+                    .iter()
+                    .map(|c| p::affinity_threads(&c.affinity))
+                    .sum();
                 // `enumerate_cores` refuses an empty record list, so this guard
                 // is belt and braces — but a `0` published from an empty
                 // enumeration would overwrite CPUID's correct count with a
@@ -882,10 +912,7 @@ impl Backend for WindowsBackend {
                 }
             }
             None => {
-                let why = self
-                    .topo_error
-                    .clone()
-                    .unwrap_or(Missing::NotReported);
+                let why = self.topo_error.clone().unwrap_or(Missing::NotReported);
                 if !r.topology.physical_cores.is_known() {
                     r.topology.physical_cores = Field::Unknown(why.clone());
                 }
@@ -1338,7 +1365,12 @@ mod tests {
         // The module list is the SMBIOS inventory, so a slot appears only when
         // its own record decoded and an empty slot not at all.
         for m in &r.memory.modules {
-            assert_ne!(m.size_bytes.value(), Some(&0), "{} is listed with no size", m.slot);
+            assert_ne!(
+                m.size_bytes.value(),
+                Some(&0),
+                "{} is listed with no size",
+                m.slot
+            );
             // The tables carry no manufacture date for a memory device at all:
             // the week and year live in the SPD EEPROM, which DMI does not
             // relay, so no driver would reveal them either.
@@ -1376,7 +1408,12 @@ mod tests {
         // presented as an OS or hardware reading.
         for f in [&r.cpu.package, &r.memory.kind, &r.mainboard.uuid] {
             if let Some(src) = f.source() {
-                assert_eq!(src, Source::Firmware, "{} is not labelled firmware", f.display());
+                assert_eq!(
+                    src,
+                    Source::Firmware,
+                    "{} is not labelled firmware",
+                    f.display()
+                );
             }
         }
         if r.memory.dram_mhz.is_known() {
@@ -1384,7 +1421,10 @@ mod tests {
             // A configured clock below 50 MHz or above 20 GHz would mean the
             // transfer rate was divided by the wrong number.
             let mhz = *r.memory.dram_mhz.value().unwrap();
-            assert!((50.0..20_000.0).contains(&mhz), "{mhz} MHz is not a DRAM clock");
+            assert!(
+                (50.0..20_000.0).contains(&mhz),
+                "{mhz} MHz is not a DRAM clock"
+            );
         }
         // A listed module always has a size or a reason, never a zero, and
         // its size came from the table.

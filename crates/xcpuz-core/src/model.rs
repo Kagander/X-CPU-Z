@@ -496,11 +496,25 @@ mod tests {
             sets: None,
             shared_by: None,
         };
-        let mut r = SystemReport::default();
-        r.caches = vec![mk(2, 16 << 20), mk(2, 6 << 20)];
+        let mut r = SystemReport {
+            caches: vec![mk(2, 16 << 20), mk(2, 6 << 20)],
+            ..Default::default()
+        };
         r.topology.clusters = vec![
-            CoreCluster { name: "P".into(), physical_cores: Some(4), logical_cores: 4, max_mhz: None, caches: vec![mk(2, 16 << 20)] },
-            CoreCluster { name: "E".into(), physical_cores: Some(6), logical_cores: 6, max_mhz: None, caches: vec![mk(2, 6 << 20)] },
+            CoreCluster {
+                name: "P".into(),
+                physical_cores: Some(4),
+                logical_cores: 4,
+                max_mhz: None,
+                caches: vec![mk(2, 16 << 20)],
+            },
+            CoreCluster {
+                name: "E".into(),
+                physical_cores: Some(6),
+                logical_cores: 6,
+                max_mhz: None,
+                caches: vec![mk(2, 6 << 20)],
+            },
         ];
         assert!(r.is_heterogeneous());
         // The convenience accessor sees only the fastest cluster...

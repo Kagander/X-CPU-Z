@@ -24,8 +24,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 
 use egui::Context;
-use xcpuz_core::noise;
 use xcpuz_core::bench::{self, BenchResult, Phase, Progress};
+use xcpuz_core::noise;
 
 use crate::history::{History, Machine, SavedRun};
 use crate::skin::Dlg;
@@ -579,7 +579,7 @@ impl Bench {
         // A reference from another build is measured on another scale, so the
         // bars are still drawn against each other — two lengths are still two
         // lengths — but no percentage is claimed between them.
-        let same_scale = chosen.as_ref().map_or(true, |c| c.same_scale);
+        let same_scale = chosen.as_ref().is_none_or(|c| c.same_scale);
         // A multi-thread score is a function of how many threads ran, so a
         // percentage against a reference that used a different number compares
         // two different experiments. The single-thread phase always runs on one
@@ -702,10 +702,18 @@ impl Bench {
             // run, and two switches for it that disagreed would be a bug with a
             // control attached.
             let has_reference = self.pick().is_some();
-            if d.checkbox(13.0, y + 11.0, 46.0, 10.0, "Reference", &mut show, has_reference)
-                .on_hover_text(&bars.reference_tip)
-                .on_disabled_hover_text(NO_REFERENCE_HELP)
-                .changed()
+            if d.checkbox(
+                13.0,
+                y + 11.0,
+                46.0,
+                10.0,
+                "Reference",
+                &mut show,
+                has_reference,
+            )
+            .on_hover_text(&bars.reference_tip)
+            .on_disabled_hover_text(NO_REFERENCE_HELP)
+            .changed()
             {
                 self.show_reference = show;
             }
@@ -882,7 +890,13 @@ impl Bench {
             }
             (None, _, Some(p)) => {
                 let line = running_line(p);
-                d.text_value(58.0, 151.0, 192.0, &line, &format!("{line}\n\n{SCALE_HELP}"));
+                d.text_value(
+                    58.0,
+                    151.0,
+                    192.0,
+                    &line,
+                    &format!("{line}\n\n{SCALE_HELP}"),
+                );
             }
             (None, None, None) => {
                 d.blank(
@@ -995,7 +1009,10 @@ mod tests {
         // fill completely, so two near-identical runs both sat at 100%.
         let (a, b) = bar_pair(Some(400.0), Some(800.0));
         assert_eq!((a, b), (Some(frac(400.0)), Some(frac(800.0))));
-        assert!(a.unwrap() < 0.1 && b.unwrap() < 0.1, "both should be short bars");
+        assert!(
+            a.unwrap() < 0.1 && b.unwrap() < 0.1,
+            "both should be short bars"
+        );
         // Doubling the score doubles the bar, which a relative scale would not.
         assert!((b.unwrap() / a.unwrap() - 2.0).abs() < 1e-5);
     }
@@ -1035,11 +1052,20 @@ mod tests {
     fn a_pinned_reference_wins_unless_it_is_the_newest_run() {
         let none: &[SavedRun] = &[];
         let m = machine();
-        assert_eq!(resolve_pick(5, none, &m, Some(Pick::Session(1))), Some(Pick::Session(1)));
+        assert_eq!(
+            resolve_pick(5, none, &m, Some(Pick::Session(1))),
+            Some(Pick::Session(1))
+        );
         // Pinning the newest would compare a run with itself.
-        assert_eq!(resolve_pick(5, none, &m, Some(Pick::Session(4))), Some(Pick::Session(3)));
+        assert_eq!(
+            resolve_pick(5, none, &m, Some(Pick::Session(4))),
+            Some(Pick::Session(3))
+        );
         // A pick that a later run has invalidated falls back rather than panics.
-        assert_eq!(resolve_pick(2, none, &m, Some(Pick::Session(9))), Some(Pick::Session(0)));
+        assert_eq!(
+            resolve_pick(2, none, &m, Some(Pick::Session(9))),
+            Some(Pick::Session(0))
+        );
     }
 
     #[test]
@@ -1178,7 +1204,11 @@ mod tests {
         assert_eq!(bars.this, Some(frac(800.0)));
         assert_eq!(bars.reference, Some(frac(400.0)));
         // Same build, so the percentage means something and is shown.
-        assert!(bars.this_caption.contains("100.0% faster"), "{}", bars.this_caption);
+        assert!(
+            bars.this_caption.contains("100.0% faster"),
+            "{}",
+            bars.this_caption
+        );
         // And the reference bar says whose score it is.
         assert_eq!(bars.reference_caption, "400 \u{b7} Apple M4");
         assert!(bars.reference_tip.contains("Apple M4"));
@@ -1417,7 +1447,10 @@ mod tests {
         };
         assert_eq!(mk(0.1), mk(0.9), "the bar followed elapsed time");
         let len = mk(0.9).expect("a running bar has a length");
-        assert!(len < 0.1, "an ordinary score should be a short bar, got {len}");
+        assert!(
+            len < 0.1,
+            "an ordinary score should be a short bar, got {len}"
+        );
     }
 
     #[test]
@@ -1469,12 +1502,9 @@ mod tests {
             let _ = ctx.run(Default::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let inner = ui.ctx().clone();
-                    crate::skin::Dlg::page(
-                        ui,
-                        crate::skin::PAGE_W,
-                        crate::skin::PAGE_H,
-                        |d| b.ui(d, &inner),
-                    );
+                    crate::skin::Dlg::page(ui, crate::skin::PAGE_W, crate::skin::PAGE_H, |d| {
+                        b.ui(d, &inner)
+                    });
                 });
             });
         }

@@ -89,7 +89,9 @@ pub fn sysfs_value(raw: &str) -> Result<String, ReadErr> {
 }
 
 pub fn sysfs_u64(raw: &str) -> Result<u64, ReadErr> {
-    sysfs_value(raw)?.parse::<u64>().map_err(|_| ReadErr::Unusable)
+    sysfs_value(raw)?
+        .parse::<u64>()
+        .map_err(|_| ReadErr::Unusable)
 }
 
 /// A firmware string: trimmed, with the values vendors ship when they left the
@@ -434,9 +436,10 @@ pub fn caches_from_entries(own: &[CacheEntry], scope: &[CacheEntry]) -> Vec<Cach
 /// masks needs neither assumption.
 fn instance_count(scope: &[CacheEntry], of: &CacheEntry) -> u32 {
     let mut masks: Vec<&[u32]> = Vec::new();
-    for e in scope.iter().filter(|e| {
-        e.level == of.level && e.kind == of.kind && e.size_bytes == of.size_bytes
-    }) {
+    for e in scope
+        .iter()
+        .filter(|e| e.level == of.level && e.kind == of.kind && e.size_bytes == of.size_bytes)
+    {
         let m = e.shared.as_slice();
         if !m.is_empty() && !masks.contains(&m) {
             masks.push(m);
@@ -754,7 +757,7 @@ pub fn parse_memory_devices(buf: &[u8]) -> MemoryDevices {
             .map(f64::from);
         if let (Some(mts), Some(div)) = (configured_mts, per_clock) {
             let mhz = mts / div;
-            if configured_mhz.map_or(true, |best| mhz > best) {
+            if configured_mhz.is_none_or(|best| mhz > best) {
                 configured_mhz = Some(mhz);
             }
         }
@@ -768,11 +771,7 @@ pub fn parse_memory_devices(buf: &[u8]) -> MemoryDevices {
                 Source::Firmware,
                 Missing::NotReported,
             ),
-            part_number: Field::from_opt(
-                s.string_at(0x1A),
-                Source::Firmware,
-                Missing::NotReported,
-            ),
+            part_number: Field::from_opt(s.string_at(0x1A), Source::Firmware, Missing::NotReported),
             serial: Field::from_opt(s.string_at(0x18), Source::Firmware, Missing::NotReported),
             // SMBIOS carries no manufacture date for a memory device; the week
             // and year live in the SPD EEPROM, which DMI does not relay.
@@ -1106,8 +1105,12 @@ impl CpuSurvey {
             .groups
             .iter()
             .max_by(|a, b| {
-                let ka = root.max_cpufreq_mhz(&a.cpus, "cpuinfo_max_freq").unwrap_or(0.0);
-                let kb = root.max_cpufreq_mhz(&b.cpus, "cpuinfo_max_freq").unwrap_or(0.0);
+                let ka = root
+                    .max_cpufreq_mhz(&a.cpus, "cpuinfo_max_freq")
+                    .unwrap_or(0.0);
+                let kb = root
+                    .max_cpufreq_mhz(&b.cpus, "cpuinfo_max_freq")
+                    .unwrap_or(0.0);
                 ka.total_cmp(&kb)
             })
             .filter(|g| !g.cpus.is_empty())
@@ -1222,7 +1225,9 @@ impl Root {
 
     /// MIDR_EL1 for one CPU, from the kernel's per-CPU decode.
     pub fn sysfs_midr(&self, cpu: u32) -> Option<u64> {
-        let s = self.value(&cpu_path(cpu, "regs/identification/midr_el1")).ok()?;
+        let s = self
+            .value(&cpu_path(cpu, "regs/identification/midr_el1"))
+            .ok()?;
         let t = s
             .strip_prefix("0x")
             .or_else(|| s.strip_prefix("0X"))
@@ -1236,11 +1241,7 @@ impl Root {
     /// Nothing in sysfs tells an Intel P core from an E core, so that core
     /// type comes from CPUID leaf 0x1A executed on the CPU itself — which is
     /// why it is supplied by the caller instead of read here.
-    pub fn core_groups(
-        &self,
-        cpus: &[u32],
-        core_type: &dyn Fn(u32) -> Option<u32>,
-    ) -> Grouping {
+    pub fn core_groups(&self, cpus: &[u32], core_type: &dyn Fn(u32) -> Option<u32>) -> Grouping {
         let mut by_key: BTreeMap<u64, (String, Vec<u32>)> = BTreeMap::new();
 
         let mut arm_seen = false;
@@ -1317,8 +1318,14 @@ impl Root {
                 level: level.min(u64::from(u8::MAX)) as u8,
                 kind,
                 size_bytes: size,
-                ways: self.number(&leaf("ways_of_associativity")).ok().map(|v| v as u32),
-                line_bytes: self.number(&leaf("coherency_line_size")).ok().map(|v| v as u32),
+                ways: self
+                    .number(&leaf("ways_of_associativity"))
+                    .ok()
+                    .map(|v| v as u32),
+                line_bytes: self
+                    .number(&leaf("coherency_line_size"))
+                    .ok()
+                    .map(|v| v as u32),
                 sets: self.number(&leaf("number_of_sets")).ok().map(|v| v as u32),
                 shared: self
                     .value(&leaf("shared_cpu_list"))
@@ -1541,7 +1548,7 @@ impl Root {
                 Ok(buf) => {
                     let d = parse_memory_devices(&buf);
                     if let Some(mhz) = d.configured_mhz {
-                        if configured_mhz.map_or(true, |best| mhz > best) {
+                        if configured_mhz.is_none_or(|best| mhz > best) {
                             configured_mhz = Some(mhz);
                         }
                     }
@@ -2151,7 +2158,10 @@ mod tests {
         assert_eq!(sysfs_u64("Data\n"), Err(ReadErr::Unusable));
 
         assert_eq!(firmware_value("0\n"), Err(ReadErr::Unusable));
-        assert_eq!(firmware_value("To be filled by O.E.M."), Err(ReadErr::Unusable));
+        assert_eq!(
+            firmware_value("To be filled by O.E.M."),
+            Err(ReadErr::Unusable)
+        );
         assert_eq!(
             firmware_value("ASUSTeK COMPUTER INC.\n").as_deref(),
             Ok("ASUSTeK COMPUTER INC.")
@@ -2426,7 +2436,7 @@ cpu MHz\t\t: 3700.000
     #[test]
     fn a_cache_with_no_sharing_mask_claims_one_instance() {
         let bare = entry(3, CacheKind::Unified, 32 * 1024 * 1024, "");
-        let out = caches_from_entries(&[bare.clone()], &[bare]);
+        let out = caches_from_entries(std::slice::from_ref(&bare), std::slice::from_ref(&bare));
         assert_eq!(out[0].instances, 1);
         assert_eq!(out[0].shared_by, None, "no mask is not a share count of 0");
     }
@@ -2812,7 +2822,14 @@ cpu MHz\t\t: 3700.000
         t.file(&format!("{d}/thread_siblings_list"), siblings);
     }
 
-    fn cpufreq(t: &Tree, cpu: u32, cur_khz: u64, min_khz: u64, max_khz: u64, base_khz: Option<u64>) {
+    fn cpufreq(
+        t: &Tree,
+        cpu: u32,
+        cur_khz: u64,
+        min_khz: u64,
+        max_khz: u64,
+        base_khz: Option<u64>,
+    ) {
         let d = format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq");
         t.file(&format!("{d}/scaling_cur_freq"), &cur_khz.to_string());
         t.file(&format!("{d}/cpuinfo_min_freq"), &min_khz.to_string());
@@ -2825,7 +2842,10 @@ cpu MHz\t\t: 3700.000
     /// The common `/proc` and `/etc` files every tree needs.
     fn base_host(t: &Tree, cpuinfo: &str, mem_total_kb: u64) {
         t.raw("/proc/cpuinfo", cpuinfo.as_bytes());
-        t.file("/proc/meminfo", &format!("MemTotal:       {mem_total_kb} kB\nMemFree: 100 kB"));
+        t.file(
+            "/proc/meminfo",
+            &format!("MemTotal:       {mem_total_kb} kB\nMemFree: 100 kB"),
+        );
         t.file("/proc/sys/kernel/osrelease", "6.12.9-arch1-1");
         t.file("/proc/sys/kernel/hostname", "fixture");
         t.raw(
@@ -2841,7 +2861,10 @@ cpu MHz\t\t: 3700.000
         t.file(&format!("{d}/board_version"), "Rev 1.xx");
         t.file(&format!("{d}/sys_vendor"), "ASUS");
         t.file(&format!("{d}/product_name"), "System Product Name");
-        t.file(&format!("{d}/bios_vendor"), "American Megatrends International, LLC.");
+        t.file(
+            &format!("{d}/bios_vendor"),
+            "American Megatrends International, LLC.",
+        );
         t.file(&format!("{d}/bios_version"), "2103");
         t.file(&format!("{d}/bios_date"), "05/16/2023");
     }
@@ -3002,8 +3025,14 @@ cpu MHz\t\t: 3700.000
             r.mainboard.model.value().map(String::as_str),
             Some("ROG STRIX Z690-A")
         );
-        assert_eq!(r.mainboard.bios_version.value().map(String::as_str), Some("2103"));
-        assert_eq!(r.mainboard.cpu_microcode.value().map(String::as_str), Some("0x35"));
+        assert_eq!(
+            r.mainboard.bios_version.value().map(String::as_str),
+            Some("2103")
+        );
+        assert_eq!(
+            r.mainboard.cpu_microcode.value().map(String::as_str),
+            Some("0x35")
+        );
 
         // And the report says the files did not come from this machine.
         assert!(r.notes.iter().any(|n| n.contains("resolved under")));
@@ -3048,7 +3077,10 @@ cpu MHz\t\t: 3700.000
             cache_index(&t, cpu, 1, 1, "Instruction", "48K", &cpu.to_string());
             cache_index(&t, cpu, 2, 2, "Unified", "1024K", "0-3");
         }
-        t.file("/proc/device-tree/model", "Raspberry Pi 4 Model B Rev 1.4\0");
+        t.file(
+            "/proc/device-tree/model",
+            "Raspberry Pi 4 Model B Rev 1.4\0",
+        );
         t.raw(
             "/proc/device-tree/compatible",
             b"raspberrypi,4-model-b\0brcm,bcm2711\0",
@@ -3128,7 +3160,12 @@ cpu MHz\t\t: 3700.000
         }
         let root = t.root();
         let (_, r) = survey_and_report(&root, true, false);
-        let names: Vec<&str> = r.topology.clusters.iter().map(|c| c.name.as_str()).collect();
+        let names: Vec<&str> = r
+            .topology
+            .clusters
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
         assert_eq!(names, vec!["Cortex-A53", "Cortex-A72"]);
         assert_eq!(cluster(&r, "Cortex-A53").logical_cores, 4);
         assert_eq!(cluster(&r, "Cortex-A72").logical_cores, 2);
@@ -3192,7 +3229,10 @@ cpu MHz\t\t: 3700.000
         // name nothing, which is "not reported" and not a privilege problem.
         assert_eq!(r.mainboard.manufacturer, Field::not_reported());
         assert_eq!(r.mainboard.model, Field::not_reported());
-        assert_eq!(r.mainboard.bios_vendor.value().map(String::as_str), Some("SeaBIOS"));
+        assert_eq!(
+            r.mainboard.bios_vendor.value().map(String::as_str),
+            Some("SeaBIOS")
+        );
         // /sys/class/dmi/id is populated but /sys/firmware/dmi does not exist
         // at all, which is what a kernel with dmi-sysfs unloaded looks like.
         // Root would not help, so the reason names the module instead.
@@ -3259,7 +3299,11 @@ cpu MHz\t\t: 3700.000
         // is why counting directories would report threads nothing else can
         // describe.
         let t = Tree::new("offline");
-        base_host(&t, "processor\t: 0\nvendor_id\t: GenuineIntel\n", 16_000_000);
+        base_host(
+            &t,
+            "processor\t: 0\nvendor_id\t: GenuineIntel\n",
+            16_000_000,
+        );
         t.file("/sys/devices/system/cpu/online", "0-3");
         for cpu in 0..4u32 {
             let core = cpu / 2;
@@ -3634,7 +3678,10 @@ cpu MHz\t\t: 3700.000
         let t = Tree::new("joining");
         t.file("/sys/devices/system/cpu/online", "0-1");
         let r = t.root();
-        assert_eq!(r.value("/sys/devices/system/cpu/online").as_deref(), Ok("0-1"));
+        assert_eq!(
+            r.value("/sys/devices/system/cpu/online").as_deref(),
+            Ok("0-1")
+        );
         assert!(r.exists("/sys/devices/system/cpu"));
         assert!(!r.exists("/etc"), "the fixture has no /etc of its own");
     }

@@ -98,10 +98,21 @@ mod tests {
         let icon = window_icon().expect("icon");
         let at = |x: u32, y: u32| {
             let i = ((y * ICON_SIDE + x) * 4) as usize;
-            [icon.rgba[i], icon.rgba[i + 1], icon.rgba[i + 2], icon.rgba[i + 3]]
+            [
+                icon.rgba[i],
+                icon.rgba[i + 1],
+                icon.rgba[i + 2],
+                icon.rgba[i + 3],
+            ]
         };
 
-        let opaque = icon.rgba.chunks_exact(4).filter(|px| px[3] == 255).count();
+        let opaque = icon
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| px[3] == 255)
+            .count();
         assert!(
             opaque > (ICON_SIDE * ICON_SIDE) as usize * 85 / 100,
             "only {opaque} of {} pixels are opaque; the tile is not filling the canvas",

@@ -256,7 +256,13 @@ impl Backend for LinuxBackend {
         let euid = unsafe { libc::geteuid() };
         let live = self.live();
         let core_type = move |c: u32| if live { hybrid_core_type(c) } else { None };
-        let measure = move || if live { clockmeas::measure_core_mhz() } else { None };
+        let measure = move || {
+            if live {
+                clockmeas::measure_core_mhz()
+            } else {
+                None
+            }
+        };
         let probes = p::HostProbes {
             on_arm,
             root_user: euid == 0,
@@ -343,7 +349,13 @@ impl Backend for LinuxBackend {
         // The quick variant tracks the current P-state instead of chasing the
         // peak, which is what a refresh tick wants.
         let live = self.live();
-        let measure = move || if live { clockmeas::measure_core_mhz_quick() } else { None };
+        let measure = move || {
+            if live {
+                clockmeas::measure_core_mhz_quick()
+            } else {
+                None
+            }
+        };
         p::refresh_clocks_from_root(&self.root, report, &self.survey, &measure);
     }
 }
@@ -401,7 +413,11 @@ mod tests {
         // Every clock field either has a value or says why it does not; the
         // default NotReported is never what a reader is left with for these.
         for f in [&r.clocks.core_mhz, &r.clocks.core_voltage] {
-            assert_ne!(*f, Field::default(), "a clock field was left at its default");
+            assert_ne!(
+                *f,
+                Field::default(),
+                "a clock field was left at its default"
+            );
         }
         let text = crate::text_report(&r);
         assert!(text.contains("Processor"));

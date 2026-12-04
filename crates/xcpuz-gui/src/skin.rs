@@ -139,7 +139,10 @@ pub fn install(ctx: &Context) {
             (TextStyle::Button, body_font()),
             (TextStyle::Small, small_font()),
             (TextStyle::Heading, body_font()),
-            (TextStyle::Monospace, FontId::new(10.5, FontFamily::Monospace)),
+            (
+                TextStyle::Monospace,
+                FontId::new(10.5, FontFamily::Monospace),
+            ),
         ] {
             style.text_styles.insert(text_style, font);
         }
@@ -333,7 +336,13 @@ fn with_tip(resp: Response, tip: &str) -> Response {
 }
 
 /// One line of text, ellipsised rather than allowed to leave its box.
-fn one_line(p: &Painter, text: &str, font: FontId, color: Color32, max_w: f32) -> std::sync::Arc<egui::Galley> {
+fn one_line(
+    p: &Painter,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    max_w: f32,
+) -> std::sync::Arc<egui::Galley> {
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = TextWrapping {
         max_width: max_w,
@@ -403,7 +412,11 @@ pub fn paragraph_fits(ctx: &Context, text: &str, w: f32, h: f32) -> bool {
 /// The width `text` needs, as the font actually lays it out.
 #[cfg(test)]
 pub fn text_px(ctx: &Context, text: &str, font: FontId) -> f32 {
-    ctx.fonts(|f| f.layout_no_wrap(text.to_owned(), font, Color32::BLACK).size().x)
+    ctx.fonts(|f| {
+        f.layout_no_wrap(text.to_owned(), font, Color32::BLACK)
+            .size()
+            .x
+    })
 }
 
 /// Whether `text` fits a value box `w` dialog units wide, as [`Dlg::value`]
@@ -457,7 +470,10 @@ pub fn value_box_text(ctx: &Context, text: &str, known: bool, w: f32) -> String 
 /// tooltip — which every value box has — and the box keeps the em dash that
 /// marks the field as absent. Where the reason does fit, it stays on screen.
 fn box_text(p: &Painter, full: &str, known: bool, avail: f32) -> String {
-    let needed = p.layout_no_wrap(full.to_owned(), body_font(), LABEL_TEXT).size().x;
+    let needed = p
+        .layout_no_wrap(full.to_owned(), body_font(), LABEL_TEXT)
+        .size()
+        .x;
     fitted_text(full, known, avail, needed)
 }
 
@@ -550,7 +566,10 @@ impl<'u> Dlg<'u> {
         let rect = Rect::from_min_size(avail.min + Vec2::new(pad, 0.0), size);
         ui.allocate_new_ui(UiBuilder::new().max_rect(rect), |ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            let mut d = Dlg { ui, origin: rect.min };
+            let mut d = Dlg {
+                ui,
+                origin: rect.min,
+            };
             add(&mut d)
         })
         .inner
@@ -627,7 +646,15 @@ impl<'u> Dlg<'u> {
         self.raw_value(x, y, w, "\u{2014}", false, why)
     }
 
-    fn raw_value(&mut self, x: f32, y: f32, w: f32, text: &str, known: bool, tip: &str) -> Response {
+    fn raw_value(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        text: &str,
+        known: bool,
+        tip: &str,
+    ) -> Response {
         let r = self.rect(x, y, w, VALUE_H);
         {
             let p = self.ui.painter();
@@ -649,6 +676,10 @@ impl<'u> Dlg<'u> {
     /// A sunken box of several lines, left-aligned: the one shape in the
     /// templates that is not centred (`SS_SUNKEN` without `SS_CENTER`), and the
     /// only one that suits a list.
+    // The arguments are dialog-unit coordinates (x, y, w, h) plus the
+    // control's own content; bundling them into a struct would hide the
+    // template geometry rather than clarify it.
+    #[allow(clippy::too_many_arguments)]
     pub fn block(
         &mut self,
         x: f32,
@@ -686,22 +717,23 @@ impl<'u> Dlg<'u> {
             // what the box is there to say and it carries no such claim. It is
             // vector, so it stays sharp at any scale factor.
             let caption_h = px_y(LABEL_H);
-            let art = Rect::from_min_max(inner.min, Pos2::new(inner.max.x, inner.max.y - caption_h));
+            let art =
+                Rect::from_min_max(inner.min, Pos2::new(inner.max.x, inner.max.y - caption_h));
             draw_package(p, art, vendor.as_deref());
-            let caption = Rect::from_min_max(Pos2::new(inner.min.x, inner.max.y - caption_h), inner.max);
-            let shown = box_text(
-                p,
-                &f.display(),
-                f.is_known(),
-                caption.width(),
-            );
+            let caption =
+                Rect::from_min_max(Pos2::new(inner.min.x, inner.max.y - caption_h), inner.max);
+            let shown = box_text(p, &f.display(), f.is_known(), caption.width());
             draw_text(
                 p,
                 caption,
                 &shown,
                 Align2::CENTER_CENTER,
                 body_font(),
-                if f.is_known() { VALUE_TEXT } else { ABSENT_TEXT },
+                if f.is_known() {
+                    VALUE_TEXT
+                } else {
+                    ABSENT_TEXT
+                },
             );
         }
         self.ui
@@ -758,7 +790,15 @@ impl<'u> Dlg<'u> {
     }
 
     /// A push button.
-    pub fn button(&mut self, x: f32, y: f32, w: f32, h: f32, text: &str, enabled: bool) -> Response {
+    pub fn button(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        text: &str,
+        enabled: bool,
+    ) -> Response {
         let r = self.rect(x, y, w, h);
         self.ui
             .allocate_new_ui(
@@ -771,7 +811,20 @@ impl<'u> Dlg<'u> {
     }
 
     /// A checkbox, as the Bench template's `BS_AUTOCHECKBOX` controls are.
-    pub fn checkbox(&mut self, x: f32, y: f32, w: f32, h: f32, text: &str, on: &mut bool, enabled: bool) -> Response {
+    // The arguments are dialog-unit coordinates (x, y, w, h) plus the
+    // control's own content; bundling them into a struct would hide the
+    // template geometry rather than clarify it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn checkbox(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        text: &str,
+        on: &mut bool,
+        enabled: bool,
+    ) -> Response {
         let r = self.rect(x, y, w + LABEL_SLACK, h);
         self.ui
             .allocate_new_ui(
@@ -785,6 +838,10 @@ impl<'u> Dlg<'u> {
 
     /// A drop-down. `h` is the control's own height, not the template's list
     /// height.
+    // The arguments are dialog-unit coordinates (x, y, w, h) plus the
+    // control's own content; bundling them into a struct would hide the
+    // template geometry rather than clarify it.
+    #[allow(clippy::too_many_arguments)]
     pub fn combo<R>(
         &mut self,
         x: f32,
@@ -820,6 +877,10 @@ impl<'u> Dlg<'u> {
     /// `fraction` of `None` means there is nothing to show rather than nothing
     /// done, so no fill is drawn at all and the caption carries the reason: an
     /// empty bar and a zero bar look identical, and only one of them is a score.
+    // The arguments are dialog-unit coordinates (x, y, w, h) plus the
+    // control's own content; bundling them into a struct would hide the
+    // template geometry rather than clarify it.
+    #[allow(clippy::too_many_arguments)]
     pub fn bar(
         &mut self,
         x: f32,
@@ -854,7 +915,11 @@ impl<'u> Dlg<'u> {
                     caption,
                     Align2::CENTER_CENTER,
                     small_font(),
-                    if fraction.is_some() { LABEL_TEXT } else { ABSENT_TEXT },
+                    if fraction.is_some() {
+                        LABEL_TEXT
+                    } else {
+                        ABSENT_TEXT
+                    },
                 );
             }
         }
@@ -951,7 +1016,12 @@ impl<'u> Sheet<'u> {
         ui.allocate_new_ui(UiBuilder::new().max_rect(rect), |ui| {
             ui.set_width(width);
             let x0 = ui.cursor().min.x;
-            let mut s = Sheet { ui, x0, width, n: 0 };
+            let mut s = Sheet {
+                ui,
+                x0,
+                width,
+                n: 0,
+            };
             add(&mut s)
         })
         .inner
@@ -1074,10 +1144,9 @@ impl<'u> Sheet<'u> {
             let p = self.ui.painter();
             p.layout(text.to_owned(), small_font(), ABSENT_TEXT, width)
         };
-        let (rect, _) = self.ui.allocate_exact_size(
-            Vec2::new(self.width, galley.size().y + 2.0),
-            Sense::hover(),
-        );
+        let (rect, _) = self
+            .ui
+            .allocate_exact_size(Vec2::new(self.width, galley.size().y + 2.0), Sense::hover());
         self.ui.painter().galley(
             Pos2::new(self.x0 + px_x(LABEL_X), rect.min.y + 1.0),
             galley,

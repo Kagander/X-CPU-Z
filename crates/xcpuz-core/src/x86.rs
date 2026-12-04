@@ -27,10 +27,10 @@ pub const fn available() -> bool {
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub fn cpuid(leaf: u32, subleaf: u32) -> Regs {
-    #[cfg(target_arch = "x86_64")]
-    use core::arch::x86_64::__cpuid_count;
     #[cfg(target_arch = "x86")]
     use core::arch::x86::__cpuid_count;
+    #[cfg(target_arch = "x86_64")]
+    use core::arch::x86_64::__cpuid_count;
     // SAFETY: CPUID is unprivileged and has no side effects. Leaf 0 and
     // 0x80000000 bound the valid ranges, which `max_leaf`/`max_ext_leaf` check
     // before any caller asks for a higher leaf.
@@ -39,7 +39,12 @@ pub fn cpuid(leaf: u32, subleaf: u32) -> Regs {
     // still unsafe; newer toolchains make it safe and would warn without this.
     #[allow(unused_unsafe)]
     let r = unsafe { __cpuid_count(leaf, subleaf) };
-    Regs { eax: r.eax, ebx: r.ebx, ecx: r.ecx, edx: r.edx }
+    Regs {
+        eax: r.eax,
+        ebx: r.ebx,
+        ecx: r.ecx,
+        edx: r.edx,
+    }
 }
 
 #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
@@ -48,11 +53,19 @@ pub fn cpuid(_leaf: u32, _subleaf: u32) -> Regs {
 }
 
 pub fn max_leaf() -> u32 {
-    if available() { cpuid(0, 0).eax } else { 0 }
+    if available() {
+        cpuid(0, 0).eax
+    } else {
+        0
+    }
 }
 
 pub fn max_ext_leaf() -> u32 {
-    if available() { cpuid(0x8000_0000, 0).eax } else { 0 }
+    if available() {
+        cpuid(0x8000_0000, 0).eax
+    } else {
+        0
+    }
 }
 
 /// The 12-character vendor string, in its wire order ebx, edx, ecx.
@@ -67,7 +80,11 @@ pub fn vendor_string() -> Option<String> {
     b[8..12].copy_from_slice(&r.ecx.to_le_bytes());
     let s: String = b.iter().map(|&c| c as char).collect();
     let s = s.trim().to_string();
-    if s.is_empty() { None } else { Some(s) }
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
 }
 
 /// Leaves 0x80000002..4 concatenated: the marketing name.
@@ -89,7 +106,11 @@ pub fn brand_string() -> Option<String> {
         .collect();
     // Brand strings are right-padded and often contain runs of spaces.
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if s.is_empty() { None } else { Some(s) }
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
 }
 
 /// The family/model/stepping encoding of leaf 1.
@@ -224,8 +245,8 @@ pub fn caches() -> Vec<CacheLevel> {
     let is_amd = vendor.contains("AuthenticAMD") || vendor.contains("HygonGenuine");
 
     let (leaf, enumerable) = if is_amd {
-        let has_topoext = max_ext_leaf() >= 0x8000_0001
-            && cpuid(0x8000_0001, 0).ecx & (1 << 22) != 0;
+        let has_topoext =
+            max_ext_leaf() >= 0x8000_0001 && cpuid(0x8000_0001, 0).ecx & (1 << 22) != 0;
         (0x8000_001Du32, has_topoext && max_ext_leaf() >= 0x8000_001D)
     } else {
         (4u32, max_leaf() >= 4)
@@ -299,8 +320,8 @@ pub fn topology_counts() -> Option<(u32, u32)> {
             break;
         }
         match level_type {
-            1 => smt_width = count.max(1),      // SMT
-            2 => core_width = count.max(1),     // core
+            1 => smt_width = count.max(1),  // SMT
+            2 => core_width = count.max(1), // core
             _ => {}
         }
     }

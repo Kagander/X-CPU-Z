@@ -95,7 +95,8 @@ pub fn cluster_summary(c: &CoreCluster) -> String {
 }
 
 /// What a ceiling figure is, where one is shown. The caveat is the point of it.
-pub const CEILING_HELP: &str = "The frequency ceiling the backend reported for this cluster, not a \
+pub const CEILING_HELP: &str =
+    "The frequency ceiling the backend reported for this cluster, not a \
                                 current reading. The model records no source for it, so it is only \
                                 shown where the cluster's own clock came from somewhere other than \
                                 a measurement.";
@@ -226,7 +227,7 @@ pub fn cache_slots(caches: &[CacheLevel]) -> Vec<CacheSlot> {
         .map(|&(level, kind)| {
             let found: Vec<&CacheLevel> = caches
                 .iter()
-                .filter(|c| c.level == level && kind.map_or(true, |k| c.kind == k))
+                .filter(|c| c.level == level && kind.is_none_or(|k| c.kind == k))
                 .collect();
             let (size, ways) = if found.is_empty() {
                 (Err(absent_reason(level, !caches.is_empty())), None)
@@ -299,11 +300,7 @@ pub fn instruction_text(list: &[String]) -> String {
 /// With one cluster it behaves as CPU-Z's does with one socket.
 pub fn selection_options(r: &SystemReport) -> Vec<String> {
     if r.topology.clusters.len() > 1 {
-        r.topology
-            .clusters
-            .iter()
-            .map(|c| c.name.clone())
-            .collect()
+        r.topology.clusters.iter().map(|c| c.name.clone()).collect()
     } else {
         vec!["Processor #1".to_string()]
     }
@@ -466,11 +463,25 @@ mod tests {
             sets: None,
             shared_by: None,
         };
-        let mut r = SystemReport::default();
-        r.caches = vec![mk(2, 16 << 20), mk(2, 6 << 20)];
+        let mut r = SystemReport {
+            caches: vec![mk(2, 16 << 20), mk(2, 6 << 20)],
+            ..Default::default()
+        };
         r.topology.clusters = vec![
-            CoreCluster { name: "P".into(), physical_cores: Some(4), logical_cores: 4, max_mhz: None, caches: vec![mk(2, 16 << 20)] },
-            CoreCluster { name: "E".into(), physical_cores: Some(6), logical_cores: 6, max_mhz: None, caches: Vec::new() },
+            CoreCluster {
+                name: "P".into(),
+                physical_cores: Some(4),
+                logical_cores: 4,
+                max_mhz: None,
+                caches: vec![mk(2, 16 << 20)],
+            },
+            CoreCluster {
+                name: "E".into(),
+                physical_cores: Some(6),
+                logical_cores: 6,
+                max_mhz: None,
+                caches: Vec::new(),
+            },
         ];
         assert!(selected_caches_are_the_cluster_s(&r, 0));
         assert!(cache_scope_note(&r, 0).contains("P cluster"));
@@ -479,7 +490,10 @@ mod tests {
         assert!(!selected_caches_are_the_cluster_s(&r, 1));
         assert_eq!(selected_caches(&r, 1).len(), 2);
         let note = cache_scope_note(&r, 1);
-        assert!(!note.contains("E cluster"), "note named a cluster it does not describe: {note}");
+        assert!(
+            !note.contains("E cluster"),
+            "note named a cluster it does not describe: {note}"
+        );
         assert!(note.contains("package"));
     }
 
@@ -552,7 +566,10 @@ mod tests {
     #[test]
     fn cache_labels_follow_cpuz() {
         assert_eq!(cache_label(&cache(1, CacheKind::Data, 0)), "L1 Data");
-        assert_eq!(cache_label(&cache(1, CacheKind::Instruction, 0)), "L1 Inst.");
+        assert_eq!(
+            cache_label(&cache(1, CacheKind::Instruction, 0)),
+            "L1 Inst."
+        );
         assert_eq!(cache_label(&cache(2, CacheKind::Unified, 0)), "Level 2");
         assert_eq!(cache_label(&cache(3, CacheKind::Unified, 0)), "Level 3");
         // An L2 that is split per kind keeps the kind visible rather than
@@ -634,7 +651,10 @@ mod tests {
         // Linux: the current clock comes from the cpufreq driver, so the
         // backend had a real ceiling to read.
         let from_os = vec![("Super".to_string(), Field::os(2400.0))];
-        assert_eq!(cluster_ceiling(&c, &from_os), Some("4491.0 MHz".to_string()));
+        assert_eq!(
+            cluster_ceiling(&c, &from_os),
+            Some("4491.0 MHz".to_string())
+        );
 
         // No reading for this cluster, or one that failed: nothing establishes
         // what kind of figure `max_mhz` is.
@@ -651,12 +671,14 @@ mod tests {
 
     #[test]
     fn caches_stay_flat_without_per_cluster_caches() {
-        let mut r = SystemReport::default();
-        r.caches = vec![cache(1, CacheKind::Data, 65536)];
         // Clusters alone are not enough: they must carry their own caches for
         // attribution to add anything.
-        r.topology = Topology {
-            clusters: vec![cluster("Performance", 4, vec![])],
+        let r = SystemReport {
+            caches: vec![cache(1, CacheKind::Data, 65536)],
+            topology: Topology {
+                clusters: vec![cluster("Performance", 4, vec![])],
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert_eq!(cache_view(&r), CacheView::Flat(&r.caches));
@@ -688,8 +710,16 @@ mod tests {
             l3.clone(),
         ];
         r.topology.clusters = vec![
-            cluster("P-cores", 8, vec![cache(2, CacheKind::Unified, 2 * 1024 * 1024)]),
-            cluster("E-cores", 16, vec![cache(2, CacheKind::Unified, 4 * 1024 * 1024)]),
+            cluster(
+                "P-cores",
+                8,
+                vec![cache(2, CacheKind::Unified, 2 * 1024 * 1024)],
+            ),
+            cluster(
+                "E-cores",
+                16,
+                vec![cache(2, CacheKind::Unified, 4 * 1024 * 1024)],
+            ),
         ];
         match cache_view(&r) {
             CacheView::ByCluster { shared, .. } => assert_eq!(shared, vec![&l3]),
@@ -779,8 +809,10 @@ mod tests {
 
     #[test]
     fn a_homogeneous_part_shows_the_package_clock_and_caches() {
-        let mut r = SystemReport::default();
-        r.caches = vec![cache(2, CacheKind::Unified, 1024 * 1024)];
+        let mut r = SystemReport {
+            caches: vec![cache(2, CacheKind::Unified, 1024 * 1024)],
+            ..Default::default()
+        };
         r.clocks.core_mhz = Field::hw(3600.0);
         assert_eq!(selected_clock(&r, 0), Field::hw(3600.0));
         assert_eq!(selected_caches(&r, 0), r.caches.as_slice());

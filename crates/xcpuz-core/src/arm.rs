@@ -225,7 +225,12 @@ mod tests {
 
     #[test]
     fn feature_list_is_ordered_and_skips_absent() {
-        let f = ArmFeatures { asimd: true, aes: true, sve: false, ..Default::default() };
+        let f = ArmFeatures {
+            asimd: true,
+            aes: true,
+            sve: false,
+            ..Default::default()
+        };
         assert_eq!(f.to_list(), vec!["NEON", "AES"]);
     }
 }

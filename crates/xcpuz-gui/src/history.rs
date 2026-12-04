@@ -78,9 +78,7 @@ impl Machine {
     /// `PartialEq`: a derived one would make `None == None` claim exactly that.
     pub fn is_same(&self, other: &Machine) -> bool {
         match (self.cpu.as_deref(), other.cpu.as_deref()) {
-            (Some(a), Some(b)) => {
-                a == b && self.threads.is_some() && self.threads == other.threads
-            }
+            (Some(a), Some(b)) => a == b && self.threads.is_some() && self.threads == other.threads,
             _ => false,
         }
     }
@@ -229,7 +227,9 @@ fn field(s: &str, max: usize) -> Option<String> {
 }
 
 fn count(s: &str) -> Option<usize> {
-    s.parse::<usize>().ok().filter(|n| (1..=MAX_THREADS).contains(n))
+    s.parse::<usize>()
+        .ok()
+        .filter(|n| (1..=MAX_THREADS).contains(n))
 }
 
 fn score(s: &str) -> Option<f64> {
@@ -377,7 +377,9 @@ impl History {
             lost = drop.min(self.loaded);
             self.loaded -= lost;
         }
-        let Some(path) = self.path.clone() else { return lost };
+        let Some(path) = self.path.clone() else {
+            return lost;
+        };
         let written = if trimmed {
             self.rewrite(&path)
         } else {
@@ -415,7 +417,10 @@ fn parse(text: &str) -> Vec<SavedRun> {
 
 fn append(path: &Path, line: &str) -> io::Result<()> {
     create_parent(path)?;
-    let mut f = fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
     f.write_all(line.as_bytes())
 }
 
@@ -546,7 +551,10 @@ mod tests {
         assert!(r.is_comparable(&m));
         r.kernel = "something-else".to_string();
         assert!(!r.is_this_kernel());
-        assert!(!r.is_this_build(), "a foreign workload is not this build's scale");
+        assert!(
+            !r.is_this_build(),
+            "a foreign workload is not this build's scale"
+        );
         assert!(!r.is_comparable(&m));
     }
 
@@ -585,7 +593,12 @@ mod tests {
 
         let text = format!("{}{bad}\n{}", good.encode(), other.encode());
         let runs = parse(&text);
-        assert_eq!(runs.len(), 2, "{:?}", runs.iter().map(|r| r.result).collect::<Vec<_>>());
+        assert_eq!(
+            runs.len(),
+            2,
+            "{:?}",
+            runs.iter().map(|r| r.result).collect::<Vec<_>>()
+        );
         assert!((runs[0].result.single - 800.0).abs() < 0.001);
         assert!((runs[1].result.single - 810.0).abs() < 0.001);
     }
@@ -629,7 +642,10 @@ mod tests {
         };
         assert!(!older.is_this_build());
         assert!(older.is_machine(&here));
-        assert!(!older.is_comparable(&here), "a different build, a different scale");
+        assert!(
+            !older.is_comparable(&here),
+            "a different build, a different scale"
+        );
 
         let elsewhere = SavedRun::measured_here(machine("Apple M4", 10), result(700.0, 3000.0, 10));
         assert!(elsewhere.is_this_build());
@@ -692,7 +708,8 @@ mod tests {
         ));
         assert_eq!(h2.problem(), h2.read_problem.as_deref());
         assert!(
-            h2.problem().is_some_and(|p| p.contains("could not be read")),
+            h2.problem()
+                .is_some_and(|p| p.contains("could not be read")),
             "the read failure was retracted by a successful write: {:?}",
             h2.problem()
         );
@@ -715,7 +732,10 @@ mod tests {
         // so the next run has to push one of them out.
         let mut h = History::at(path.clone());
         assert_eq!(h.stored().len(), MAX_RECORDS);
-        let lost = h.push(SavedRun::measured_here(m.clone(), result(900.0, 5000.0, 10)));
+        let lost = h.push(SavedRun::measured_here(
+            m.clone(),
+            result(900.0, 5000.0, 10),
+        ));
         assert_eq!(lost, 1, "one stored run was displaced");
         assert_eq!(h.stored().len(), MAX_RECORDS - 1);
         // And the one that went is the oldest.
@@ -731,7 +751,10 @@ mod tests {
         let m = machine("Apple M5", 10);
         let mut first = History::at(path.clone());
         assert!(first.stored().is_empty(), "nothing has been kept yet");
-        first.push(SavedRun::measured_here(m.clone(), result(800.0, 4000.0, 10)));
+        first.push(SavedRun::measured_here(
+            m.clone(),
+            result(800.0, 4000.0, 10),
+        ));
         // Written, but this session already shows it as its own run.
         assert!(first.stored().is_empty());
 
@@ -747,7 +770,11 @@ mod tests {
         let path = temp_store();
         let fresh = History::at(path.clone());
         assert!(fresh.stored().is_empty());
-        assert_eq!(fresh.problem(), None, "a first launch has nothing to report");
+        assert_eq!(
+            fresh.problem(),
+            None,
+            "a first launch has nothing to report"
+        );
 
         // A directory where the file should be: readable_to_string fails, and
         // what must not happen is a panic or a refusal to run the benchmark.
@@ -755,13 +782,19 @@ mod tests {
         fs::create_dir_all(dir.join(STORE_FILE)).expect("a directory in the way");
         let mut blocked = History::at(path.clone());
         assert!(blocked.stored().is_empty());
-        assert!(blocked.problem().is_some(), "an unreadable store should say so");
+        assert!(
+            blocked.problem().is_some(),
+            "an unreadable store should say so"
+        );
         // A write fails for the same reason, and says that instead.
         blocked.push(SavedRun::measured_here(
             machine("Apple M5", 10),
             result(800.0, 4000.0, 10),
         ));
-        assert!(blocked.problem().expect("still a problem").contains("could not be kept"));
+        assert!(blocked
+            .problem()
+            .expect("still a problem")
+            .contains("could not be kept"));
         // The run is in memory regardless, so the session's comparison works.
         assert_eq!(blocked.runs.len(), 1);
 
@@ -822,10 +855,7 @@ mod tests {
             env(vec![("APPDATA", r"C:\Users\u\AppData\Roaming")]),
         )
         .expect("a path");
-        assert_eq!(
-            win,
-            Path::new(r"C:\Users\u\AppData\Roaming").join(&tail)
-        );
+        assert_eq!(win, Path::new(r"C:\Users\u\AppData\Roaming").join(&tail));
 
         // Nothing in the environment to go on: no store, rather than a path
         // relative to wherever the process started.

@@ -143,7 +143,11 @@ pub fn text_report(r: &SystemReport) -> String {
     row(&mut s, "Model", r.cpu.model.display());
     row(&mut s, "Stepping", r.cpu.stepping.display());
     row(&mut s, "Revision", r.cpu.revision.display());
-    row(&mut s, "TDP", r.cpu.tdp_watts.map(|w| format!("{w:.0} W")).display());
+    row(
+        &mut s,
+        "TDP",
+        r.cpu.tdp_watts.map(|w| format!("{w:.0} W")).display(),
+    );
     frow!(&mut s, "Cores", r.topology.physical_cores);
     frow!(&mut s, "Threads", r.topology.logical_cores);
     if !r.cpu.instructions.is_empty() {
@@ -151,12 +155,32 @@ pub fn text_report(r: &SystemReport) -> String {
     }
 
     section(&mut s, "Clocks");
-    frow!(&mut s, "Core Speed", r.clocks.core_mhz.map(|m| model::fmt_mhz(*m)));
-    row(&mut s, "Base", r.clocks.base_mhz.map(|m| model::fmt_mhz(*m)).display());
+    frow!(
+        &mut s,
+        "Core Speed",
+        r.clocks.core_mhz.map(|m| model::fmt_mhz(*m))
+    );
+    row(
+        &mut s,
+        "Base",
+        r.clocks.base_mhz.map(|m| model::fmt_mhz(*m)).display(),
+    );
     frow!(&mut s, "Max", r.clocks.max_mhz.map(|m| model::fmt_mhz(*m)));
-    row(&mut s, "Multiplier", r.clocks.multiplier.map(|m| format!("x {m:.1}")).display());
-    row(&mut s, "Bus Speed", r.clocks.bus_mhz.map(|m| model::fmt_mhz(*m)).display());
-    row(&mut s, "Core Voltage", r.clocks.core_voltage.map(|v| format!("{v:.3} V")).display());
+    row(
+        &mut s,
+        "Multiplier",
+        r.clocks.multiplier.map(|m| format!("x {m:.1}")).display(),
+    );
+    row(
+        &mut s,
+        "Bus Speed",
+        r.clocks.bus_mhz.map(|m| model::fmt_mhz(*m)).display(),
+    );
+    row(
+        &mut s,
+        "Core Voltage",
+        r.clocks.core_voltage.map(|v| format!("{v:.3} V")).display(),
+    );
     for (name, mhz) in &r.clocks.per_cluster_mhz {
         frow!(&mut s, name, mhz.map(|m| model::fmt_mhz(*m)));
     }
@@ -213,16 +237,32 @@ pub fn text_report(r: &SystemReport) -> String {
 
     section(&mut s, "Memory");
     row(&mut s, "Type", r.memory.kind.display());
-    frow!(&mut s, "Size", r.memory.total_bytes.map(|b| model::fmt_bytes(*b)));
+    frow!(
+        &mut s,
+        "Size",
+        r.memory.total_bytes.map(|b| model::fmt_bytes(*b))
+    );
     row(&mut s, "Channels", r.memory.channels.display());
-    row(&mut s, "DRAM Frequency", r.memory.dram_mhz.map(|m| model::fmt_mhz(*m)).display());
+    row(
+        &mut s,
+        "DRAM Frequency",
+        r.memory.dram_mhz.map(|m| model::fmt_mhz(*m)).display(),
+    );
     row(&mut s, "CAS# Latency", r.memory.cas_latency.display());
     for m in &r.memory.modules {
         section(&mut s, &format!("Memory module: {}", m.slot));
-        row(&mut s, "Size", m.size_bytes.map(|b| model::fmt_bytes(*b)).display());
+        row(
+            &mut s,
+            "Size",
+            m.size_bytes.map(|b| model::fmt_bytes(*b)).display(),
+        );
         row(&mut s, "Manufacturer", m.manufacturer.display());
         row(&mut s, "Part Number", m.part_number.display());
-        row(&mut s, "Rated", m.rated_mhz.map(|x| model::fmt_mhz(*x)).display());
+        row(
+            &mut s,
+            "Rated",
+            m.rated_mhz.map(|x| model::fmt_mhz(*x)).display(),
+        );
     }
 
     for (i, g) in r.gpus.iter().enumerate() {
@@ -231,8 +271,16 @@ pub fn text_report(r: &SystemReport) -> String {
         row(&mut s, "Vendor", g.vendor.display());
         row(&mut s, "Code Name", g.codename.display());
         row(&mut s, "Cores", g.cores.display());
-        row(&mut s, "Memory", g.memory_bytes.map(|b| model::fmt_bytes(*b)).display());
-        row(&mut s, "Core Clock", g.core_mhz.map(|m| model::fmt_mhz(*m)).display());
+        row(
+            &mut s,
+            "Memory",
+            g.memory_bytes.map(|b| model::fmt_bytes(*b)).display(),
+        );
+        row(
+            &mut s,
+            "Core Clock",
+            g.core_mhz.map(|m| model::fmt_mhz(*m)).display(),
+        );
     }
 
     section(&mut s, "Host");

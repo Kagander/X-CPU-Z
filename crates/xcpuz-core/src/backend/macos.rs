@@ -167,7 +167,11 @@ fn cf_to_u64(v: CfTypeRef) -> Option<u64> {
         let id = CFGetTypeID(v);
         if id == CFNumberGetTypeID() {
             let mut out: i64 = 0;
-            if CFNumberGetValue(v, KCF_NUMBER_SINT64_TYPE, &mut out as *mut i64 as *mut c_void) {
+            if CFNumberGetValue(
+                v,
+                KCF_NUMBER_SINT64_TYPE,
+                &mut out as *mut i64 as *mut c_void,
+            ) {
                 return Some(out as u64);
             }
         } else if id == CFDataGetTypeID() {
@@ -312,7 +316,7 @@ fn dvfs_max_mhz(key: &str) -> Option<f64> {
     let mut best = 0.0f64;
     let mut monotonic_down = true;
     let mut prev = u32::MAX;
-    for ch in b.chunks_exact(8) {
+    for ch in b.as_chunks::<8>().0 {
         let hz = u32::from_le_bytes(ch[0..4].try_into().ok()?);
         if hz == 0 {
             continue;
@@ -597,7 +601,8 @@ impl Backend for MacosBackend {
                 let name = sysctl_string(&format!("hw.perflevel{lv}.name"))
                     .unwrap_or_else(|| format!("level {lv}"));
                 let pc = sysctl_u64(&format!("hw.perflevel{lv}.physicalcpu")).unwrap_or(0) as u32;
-                let lc = sysctl_u64(&format!("hw.perflevel{lv}.logicalcpu")).unwrap_or(pc as u64) as u32;
+                let lc =
+                    sysctl_u64(&format!("hw.perflevel{lv}.logicalcpu")).unwrap_or(pc as u64) as u32;
                 let cl = perflevel_caches(lv, pc, line);
                 caches.extend(cl.clone());
                 r.topology.clusters.push(CoreCluster {
@@ -682,7 +687,8 @@ impl Backend for MacosBackend {
                 (QOS_CLASS_USER_INTERACTIVE, perf),
                 (QOS_CLASS_BACKGROUND, eff),
             ] {
-                if let (Some(idx), Some(mhz)) = (cluster_for_qos(&r.topology.clusters, qos), value) {
+                if let (Some(idx), Some(mhz)) = (cluster_for_qos(&r.topology.clusters, qos), value)
+                {
                     if let Some(c) = r.topology.clusters.get_mut(idx) {
                         c.max_mhz = Some(mhz);
                     }
@@ -711,7 +717,9 @@ impl Backend for MacosBackend {
                 ));
             }
             if let Some(n) = dvfs_bytes("voltage-states5").map(|b| b.len() / 8) {
-                r.note(format!("P-core DVFS table has {n} states (period-encoded, so not converted to MHz)."));
+                r.note(format!(
+                    "P-core DVFS table has {n} states (period-encoded, so not converted to MHz)."
+                ));
             }
             if let Some(n) = dvfs_bytes("voltage-states1").map(|b| b.len() / 8) {
                 r.note(format!("E-core DVFS table has {n} states."));
@@ -738,7 +746,8 @@ impl Backend for MacosBackend {
         if on_arm {
             r.mainboard.bios_vendor = Field::fw("Apple (iBoot)".to_string());
             r.mainboard.bios_version = Field::from_opt(
-                sysctl_string("machdep.cpu.brand_string").and(sysctl_string("kern.version"))
+                sysctl_string("machdep.cpu.brand_string")
+                    .and(sysctl_string("kern.version"))
                     .and_then(|_| ioreg_string("IOPlatformExpertDevice", "target-type")),
                 Source::Firmware,
                 Missing::NotReported,
@@ -846,9 +855,8 @@ impl Backend for MacosBackend {
             // previous reading in place would let a figure from seconds ago go
             // on reading as the current clock, which is the one thing a live
             // field must not do — so the absence is written out instead.
-            let why = Missing::Error(
-                "the frequency measurement was too noisy to report".to_string(),
-            );
+            let why =
+                Missing::Error("the frequency measurement was too noisy to report".to_string());
             report.clocks.core_mhz = Field::Unknown(why.clone());
             if let Some(slot) = report.clocks.per_cluster_mhz.first_mut() {
                 slot.1 = Field::Unknown(why);
@@ -929,7 +937,10 @@ mod tests {
             let gpu = dvfs_max_mhz("voltage-states9");
             assert!(gpu.is_some(), "the GPU table should convert to MHz");
             let mhz = gpu.unwrap();
-            assert!((50.0..=10_000.0).contains(&mhz), "implausible GPU clock {mhz}");
+            assert!(
+                (50.0..=10_000.0).contains(&mhz),
+                "implausible GPU clock {mhz}"
+            );
         }
         if dvfs_bytes("voltage-states5").is_some() {
             assert_eq!(

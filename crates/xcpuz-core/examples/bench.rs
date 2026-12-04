@@ -24,5 +24,9 @@ fn main() {
     println!("  Single Thread   {:>8.1}", r.single);
     println!("  Multi Thread    {:>8.1}", r.multi);
     println!("  Threads         {:>8}", r.threads);
-    println!("  Ratio           {:>8.2}x  ({:.0}% of linear)", r.ratio, r.efficiency() * 100.0);
+    println!(
+        "  Ratio           {:>8.2}x  ({:.0}% of linear)",
+        r.ratio,
+        r.efficiency() * 100.0
+    );
 }

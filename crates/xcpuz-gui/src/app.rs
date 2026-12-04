@@ -11,7 +11,7 @@ use crate::bench::Bench;
 use crate::history::{History, Machine};
 use crate::skin::{self, Cell, Dlg, Sheet, PAGE_H, PAGE_W};
 use crate::widgets::{
-    cache_cells, cache_label, cache_slots, cache_scope_note, cache_view, clock_note, cores_note,
+    cache_cells, cache_label, cache_scope_note, cache_slots, cache_view, clock_note, cores_note,
     instruction_text, instruction_tip, selected_caches, selected_clock, selection_note,
     selection_options, CacheView, CACHE_SOURCE_NOTE,
 };
@@ -162,11 +162,7 @@ impl App {
     /// Separate from [`App::new`] so both can be substituted: the states that
     /// matter most here are a worker that dies and a worker that stops
     /// answering, and a real worker cannot be asked to produce either.
-    fn with_worker(
-        requests: Sender<Request>,
-        responses: Receiver<Response>,
-        bench: Bench,
-    ) -> Self {
+    fn with_worker(requests: Sender<Request>, responses: Receiver<Response>, bench: Bench) -> Self {
         let sent = requests.send(Request::Collect).is_ok();
         Self {
             requests,
@@ -194,9 +190,7 @@ impl App {
                     // Selections can point past the end of a fresh report, e.g.
                     // after an eGPU is unplugged and Refresh is pressed.
                     self.gpu = self.gpu.min(report.gpus.len().saturating_sub(1));
-                    self.slot = self
-                        .slot
-                        .min(report.memory.modules.len().saturating_sub(1));
+                    self.slot = self.slot.min(report.memory.modules.len().saturating_sub(1));
                     self.selection = self
                         .selection
                         .min(report.topology.clusters.len().saturating_sub(1));
@@ -343,9 +337,13 @@ impl App {
             // the right, and the window is narrow. The backend name moves to
             // this label's tooltip rather than competing for the same strip.
             ui.label(
-                egui::RichText::new(format!("{}  ver. {}", xcpuz_core::DISPLAY_NAME, env!("CARGO_PKG_VERSION")))
-                    .font(skin::small_font())
-                    .color(skin::LABEL_TEXT),
+                egui::RichText::new(format!(
+                    "{}  ver. {}",
+                    xcpuz_core::DISPLAY_NAME,
+                    env!("CARGO_PKG_VERSION")
+                ))
+                .font(skin::small_font())
+                .color(skin::LABEL_TEXT),
             )
             .on_hover_text(format!("{} backend", self.backend_name));
             if self.worker_dead {
@@ -447,8 +445,7 @@ impl App {
                     ui.add(egui::Spinner::new());
                     ui.add_space(8.0);
                     ui.label(
-                        egui::RichText::new("Detecting hardware\u{2026}")
-                            .color(skin::ABSENT_TEXT),
+                        egui::RichText::new("Detecting hardware\u{2026}").color(skin::ABSENT_TEXT),
                     );
                 }
             });
@@ -467,12 +464,10 @@ impl App {
                 Tab::Caches => Sheet::page(ui, |s| caches_tab(s, &report)),
                 Tab::Mainboard => Dlg::page(ui, PAGE_W, PAGE_H, |d| mainboard_tab(d, &report)),
                 Tab::Memory => Dlg::page(ui, PAGE_W, PAGE_H, |d| memory_tab(d, &report)),
-                Tab::Spd => {
-                    Dlg::page(ui, PAGE_W, PAGE_H, |d| spd_tab(d, &report, &mut self.slot))
-                }
-                Tab::Graphics => {
-                    Dlg::page(ui, PAGE_W, PAGE_H, |d| graphics_tab(d, &report, &mut self.gpu))
-                }
+                Tab::Spd => Dlg::page(ui, PAGE_W, PAGE_H, |d| spd_tab(d, &report, &mut self.slot)),
+                Tab::Graphics => Dlg::page(ui, PAGE_W, PAGE_H, |d| {
+                    graphics_tab(d, &report, &mut self.gpu)
+                }),
                 Tab::Bench => {}
                 Tab::About => Dlg::page(ui, PAGE_W, about_height(&report), |d| {
                     about_tab(d, &report, self.backend_name, ctx)
@@ -601,16 +596,46 @@ fn cpu_tab(d: &mut Dlg<'_>, r: &SystemReport, selection: &mut usize) {
     d.value_tip(52.0, 58.0, 203.0, &r.cpu.name, SPEC_NOTE);
 
     d.label(10.0, 70.0, 38.0, "Family");
-    d.value_tip(52.0, 69.0, 35.0, &r.cpu.family, &ident_note(&r.cpu.family, FAMILY_HELP));
+    d.value_tip(
+        52.0,
+        69.0,
+        35.0,
+        &r.cpu.family,
+        &ident_note(&r.cpu.family, FAMILY_HELP),
+    );
     d.label(96.0, 70.0, 36.0, "Model");
-    d.value_tip(137.0, 69.0, 35.0, &r.cpu.model, &ident_note(&r.cpu.model, MODEL_HELP));
+    d.value_tip(
+        137.0,
+        69.0,
+        35.0,
+        &r.cpu.model,
+        &ident_note(&r.cpu.model, MODEL_HELP),
+    );
     d.label(178.0, 70.0, 35.0, "Stepping");
-    d.value_tip(220.0, 69.0, 35.0, &r.cpu.stepping, &ident_note(&r.cpu.stepping, ""));
+    d.value_tip(
+        220.0,
+        69.0,
+        35.0,
+        &r.cpu.stepping,
+        &ident_note(&r.cpu.stepping, ""),
+    );
 
     d.label(8.0, 81.0, 40.0, "Ext. Family");
-    d.value_tip(52.0, 80.0, 35.0, &r.cpu.ext_family, &ident_note(&r.cpu.ext_family, EXT_HELP));
+    d.value_tip(
+        52.0,
+        80.0,
+        35.0,
+        &r.cpu.ext_family,
+        &ident_note(&r.cpu.ext_family, EXT_HELP),
+    );
     d.label(95.0, 80.0, 37.0, "Ext. Model");
-    d.value_tip(137.0, 80.0, 35.0, &r.cpu.ext_model, &ident_note(&r.cpu.ext_model, EXT_HELP));
+    d.value_tip(
+        137.0,
+        80.0,
+        35.0,
+        &r.cpu.ext_model,
+        &ident_note(&r.cpu.ext_model, EXT_HELP),
+    );
     d.label(180.0, 81.0, 33.0, "Revision");
     d.value(220.0, 80.0, 35.0, &r.cpu.revision);
 
@@ -658,11 +683,19 @@ fn cpu_tab(d: &mut Dlg<'_>, r: &SystemReport, selection: &mut usize) {
     d.label(4.0, 148.0, 43.0, "Bus Speed");
     d.value(51.0, 147.0, 67.0, &r.clocks.bus_mhz.map(|m| fmt_mhz(*m)));
     d.label(4.0, 159.0, 43.0, "Rated FSB");
-    d.value(51.0, 158.0, 67.0, &r.clocks.rated_fsb_mhz.map(|m| fmt_mhz(*m)));
+    d.value(
+        51.0,
+        158.0,
+        67.0,
+        &r.clocks.rated_fsb_mhz.map(|m| fmt_mhz(*m)),
+    );
 
     d.group(123.0, 115.0, 136.0, 59.0, "Cache");
     let scope = cache_scope_note(r, *selection);
-    for (i, slot) in cache_slots(selected_caches(r, *selection)).iter().enumerate() {
+    for (i, slot) in cache_slots(selected_caches(r, *selection))
+        .iter()
+        .enumerate()
+    {
         let y = 125.0 + 11.0 * i as f32;
         d.label(126.0, y + 1.0, 27.0, &slot.label);
         match &slot.size {
@@ -723,14 +756,30 @@ fn cpu_tab(d: &mut Dlg<'_>, r: &SystemReport, selection: &mut usize) {
     )
     .on_hover_text(selection_note(r, *selection));
     d.label(117.0, 182.0, 21.0, "Cores");
-    d.value_tip(142.0, 181.0, 49.0, &r.topology.physical_cores, &cores_note(r));
+    d.value_tip(
+        142.0,
+        181.0,
+        49.0,
+        &r.topology.physical_cores,
+        &cores_note(r),
+    );
     d.label(192.0, 182.0, 30.0, "Threads");
-    d.value_tip(226.0, 181.0, 29.0, &r.topology.logical_cores, &cores_note(r));
+    d.value_tip(
+        226.0,
+        181.0,
+        29.0,
+        &r.topology.logical_cores,
+        &cores_note(r),
+    );
 }
 
 /// The columns the Caches tab lines up, and their widths in dialog units.
-const CACHE_COLUMNS: [(f32, &str); 4] =
-    [(66.0, "Size"), (46.0, "Ways"), (46.0, "Line"), (38.0, "Shared")];
+const CACHE_COLUMNS: [(f32, &str); 4] = [
+    (66.0, "Size"),
+    (46.0, "Ways"),
+    (46.0, "Line"),
+    (38.0, "Shared"),
+];
 
 fn cache_table<'a>(s: &mut Sheet<'_>, caches: impl Iterator<Item = &'a CacheLevel>) {
     s.captions(&CACHE_COLUMNS);
@@ -774,7 +823,7 @@ fn cache_detail_tip(c: &CacheLevel) -> String {
 
 fn caches_tab(s: &mut Sheet<'_>, r: &SystemReport) {
     match cache_view(r) {
-        CacheView::Flat(caches) if caches.is_empty() => {
+        CacheView::Flat([]) => {
             s.group("Caches", |s| {
                 s.note("No cache descriptors were reported on this system.");
             });
@@ -873,14 +922,16 @@ fn mainboard_tab(d: &mut Dlg<'_>, r: &SystemReport) {
 
 const REVISION_NOTE: &str = "The board revision, in the unlabelled box CPU-Z keeps beside the \
                              model.";
-const BUS_SPECS_NOTE: &str = "X-CPU-Z reads no bus specification for the board: nothing in the model \
+const BUS_SPECS_NOTE: &str =
+    "X-CPU-Z reads no bus specification for the board: nothing in the model \
                               carries one, so this box is empty on every platform rather than \
                               unread on this one.";
 const PART_VENDOR_NOTE: &str = "X-CPU-Z records the chipset, the southbridge and the LPC I/O \
                                 controller as one string each, which is in the box to the right. \
                                 It does not split the vendor out, so this box is empty on every \
                                 platform.";
-const PART_REV_NOTE: &str = "X-CPU-Z records one string per chipset part and no revision of its own, \
+const PART_REV_NOTE: &str =
+    "X-CPU-Z records one string per chipset part and no revision of its own, \
                              so this box is empty on every platform.";
 const LINK_NOTE: &str = "X-CPU-Z reads nothing about the graphics link \u{2014} not the bus, its \
                          transfer rate, nor side-band addressing. Nothing in the model carries \
@@ -947,14 +998,18 @@ fn memory_tab(d: &mut Dlg<'_>, r: &SystemReport) {
     d.blank(127.0, 169.0, 57.0, SECOND_TRCD_NOTE);
 }
 
-const DC_MODE_NOTE: &str = "No dual-channel mode: X-CPU-Z records how many channels the controller \
+const DC_MODE_NOTE: &str =
+    "No dual-channel mode: X-CPU-Z records how many channels the controller \
                             has, in the box above, and nothing about how it interleaves them.";
-const UNCORE_NOTE: &str = "X-CPU-Z reads no uncore frequency: nothing in the model carries one, so \
+const UNCORE_NOTE: &str =
+    "X-CPU-Z reads no uncore frequency: nothing in the model carries one, so \
                            this box is empty on every platform.";
-const FSB_RATIO_NOTE: &str = "X-CPU-Z derives no front-side-bus to DRAM ratio. The Clocks group on \
+const FSB_RATIO_NOTE: &str =
+    "X-CPU-Z derives no front-side-bus to DRAM ratio. The Clocks group on \
                               the CPU tab carries the bus speed one would be computed from, where \
                               the platform reports it.";
-const IDLE_TIMER_NOTE: &str = "X-CPU-Z reads no DRAM idle timer: it is a chipset register nothing in \
+const IDLE_TIMER_NOTE: &str =
+    "X-CPU-Z reads no DRAM idle timer: it is a chipset register nothing in \
                                the model carries.";
 const RDRAM_NOTE: &str = "An RDRAM-era figure. Nothing X-CPU-Z reads reports it, so this box is \
                           empty on every platform.";
@@ -1032,7 +1087,13 @@ fn spd_tab(d: &mut Dlg<'_>, r: &SystemReport, slot: &mut usize) {
     // the selector has no label of its own in the template; it is the type.
     d.value_tip(63.0, 14.0, 85.0, &m.kind, MODULE_TYPE_NOTE);
     d.label(3.0, 27.0, 56.0, "Max Bandwidth");
-    d.value_tip(63.0, 26.0, 85.0, &m.rated_mhz.map(|v| fmt_mhz(*v)), RATED_NOTE);
+    d.value_tip(
+        63.0,
+        26.0,
+        85.0,
+        &m.rated_mhz.map(|v| fmt_mhz(*v)),
+        RATED_NOTE,
+    );
     d.label(6.0, 38.0, 53.0, "Module Manuf.");
     d.value(63.0, 37.0, 85.0, &m.manufacturer);
     d.label(6.0, 49.0, 53.0, "DRAM Manuf.");
@@ -1104,13 +1165,15 @@ fn spd_tab(d: &mut Dlg<'_>, r: &SystemReport, slot: &mut usize) {
 
 const NO_PROFILES_TEXT: &str = "CPU-Z fills this table from the module's own SPD EEPROM. There is \
                                 no module to read one from, so there are no profiles to show.";
-const MODULE_TYPE_NOTE: &str = "The module type, in the unlabelled box CPU-Z keeps beside the slot \
+const MODULE_TYPE_NOTE: &str =
+    "The module type, in the unlabelled box CPU-Z keeps beside the slot \
                                 selector.";
 const RATED_NOTE: &str = "CPU-Z writes this slot as a transfer rate with the clock in brackets. \
                           xcpuz records the module's rated clock alone, so the box shows the \
                           clock: doubling it to make a DDR label true would be arithmetic nobody \
                           read.";
-const DRAM_MANUF_NOTE: &str = "X-CPU-Z records the module's manufacturer, in the box above, and not \
+const DRAM_MANUF_NOTE: &str =
+    "X-CPU-Z records the module's manufacturer, in the box above, and not \
                                the maker of the DRAM dies on it: the SPD field for it is not \
                                decoded on any platform.";
 const SPD_EXT_NOTE: &str = "X-CPU-Z does not decode the SPD extension block, so nothing here \
@@ -1180,9 +1243,17 @@ fn graphics_tab(d: &mut Dlg<'_>, r: &SystemReport, gpu: &mut usize) {
     .on_hover_text("Which display device every box on this tab describes.")
     .on_disabled_hover_text("One display device was enumerated, so there is nothing to choose.");
     d.label(145.0, 14.0, 37.0, "Perf Level");
-    d.combo(187.0, 12.0, 66.0, "gpu-perf-level", "\u{2014}", false, |_| {})
-        .on_hover_text(PERF_LEVEL_NOTE)
-        .on_disabled_hover_text(PERF_LEVEL_NOTE);
+    d.combo(
+        187.0,
+        12.0,
+        66.0,
+        "gpu-perf-level",
+        "\u{2014}",
+        false,
+        |_| {},
+    )
+    .on_hover_text(PERF_LEVEL_NOTE)
+    .on_disabled_hover_text(PERF_LEVEL_NOTE);
 
     let g = &r.gpus[*gpu];
     d.group(2.0, 31.0, 257.0, 68.0, "GPU");
@@ -1225,7 +1296,12 @@ fn graphics_tab(d: &mut Dlg<'_>, r: &SystemReport, gpu: &mut usize) {
     d.label(131.0, 133.0, 39.0, "Vendor");
     d.blank(178.0, 132.0, 71.0, MEMORY_VENDOR_NOTE);
     d.label(131.0, 145.0, 39.0, "Bus Width");
-    d.value(178.0, 144.0, 71.0, &g.bus_width_bits.map(|b| format!("{b} bit")));
+    d.value(
+        178.0,
+        144.0,
+        71.0,
+        &g.bus_width_bits.map(|b| format!("{b} bit")),
+    );
 }
 
 const NO_DEVICE_TEXT: &str = "No graphics device could be enumerated.";
@@ -1301,7 +1377,13 @@ fn about_tab(d: &mut Dlg<'_>, r: &SystemReport, backend: &'static str, ctx: &Con
     d.label(5.0, 103.0, 58.0, "Host Name");
     d.value(66.0, 102.0, 191.0, &r.host.hostname);
     d.label(5.0, 114.0, 58.0, "Elevated");
-    d.value_tip(66.0, 113.0, 191.0, &r.host.elevated.map(yes_no), ELEVATED_NOTE);
+    d.value_tip(
+        66.0,
+        113.0,
+        191.0,
+        &r.host.elevated.map(yes_no),
+        ELEVATED_NOTE,
+    );
 
     // The legend for the tooltips every value box carries. CPU-Z has no such
     // thing because CPU-Z shows no provenance; dropping it to match would make
@@ -1489,8 +1571,10 @@ mod tests {
 
     #[test]
     fn gpu_titles_fall_back_to_the_index() {
-        let mut r = SystemReport::default();
-        r.gpus = vec![xcpuz_core::Gpu::default(), xcpuz_core::Gpu::default()];
+        let mut r = SystemReport {
+            gpus: vec![xcpuz_core::Gpu::default(), xcpuz_core::Gpu::default()],
+            ..Default::default()
+        };
         r.gpus[0].name = Field::os("Apple M1 Pro GPU".to_string());
         assert_eq!(gpu_title(&r, 0), "Apple M1 Pro GPU");
         assert_eq!(gpu_title(&r, 1), "Display device #2");
@@ -1586,17 +1670,19 @@ mod tests {
     /// [`host_report`]: an integrated GPU whose code name is the IOKit
     /// accelerator node, which is wider than the box the template gives it.
     fn host_graphics(r: &mut SystemReport) {
-        let mut g = xcpuz_core::Gpu::default();
-        g.name = Field::os("Apple M5 GPU".to_string());
-        g.vendor = Field::os("Apple".to_string());
-        g.codename = Field::fw("AGXAcceleratorG17G".to_string());
-        g.cores = Field::fw(10);
-        g.memory_bytes = r.memory.total_bytes.clone();
-        g.memory_kind = Field::os("Unified (LPDDR)".to_string());
-        g.core_mhz = Field::fw(1398.0);
-        g.shader_mhz = Field::fw(1398.0);
-        g.rops_tmus = Field::na();
-        g.bus_width_bits = Field::not_reported();
+        let g = xcpuz_core::Gpu {
+            name: Field::os("Apple M5 GPU".to_string()),
+            vendor: Field::os("Apple".to_string()),
+            codename: Field::fw("AGXAcceleratorG17G".to_string()),
+            cores: Field::fw(10),
+            memory_bytes: r.memory.total_bytes.clone(),
+            memory_kind: Field::os("Unified (LPDDR)".to_string()),
+            core_mhz: Field::fw(1398.0),
+            shader_mhz: Field::fw(1398.0),
+            rops_tmus: Field::na(),
+            bus_width_bits: Field::not_reported(),
+            ..Default::default()
+        };
         r.gpus.push(g);
     }
 
@@ -1691,7 +1777,12 @@ mod tests {
         app.pump();
         assert!(!app.clocks_stale, "a slow pass was taken for a wedged one");
         assert_eq!(
-            app.report.as_ref().expect("a report").clocks.core_mhz.value(),
+            app.report
+                .as_ref()
+                .expect("a report")
+                .clocks
+                .core_mhz
+                .value(),
             Some(&4368.5),
             "the reading was dropped while the sample was still coming"
         );
@@ -1715,9 +1806,15 @@ mod tests {
         app.pump();
         assert!(app.clocks_stale);
         let clocks = &app.report.as_ref().expect("a report").clocks;
-        assert!(!clocks.core_mhz.is_known(), "a stale reading stayed on screen");
         assert!(
-            clocks.core_mhz.display().contains("no reply from the detection thread"),
+            !clocks.core_mhz.is_known(),
+            "a stale reading stayed on screen"
+        );
+        assert!(
+            clocks
+                .core_mhz
+                .display()
+                .contains("no reply from the detection thread"),
             "the box has to say which way the refresh failed: {}",
             clocks.core_mhz.display()
         );
@@ -1730,7 +1827,10 @@ mod tests {
         // queue of them would all run at once if it ever woke up.
         app.last_clocks = ago(CLOCK_INTERVAL * 10);
         app.pump();
-        assert!(requests.try_recv().is_err(), "another request was queued behind a wedged one");
+        assert!(
+            requests.try_recv().is_err(),
+            "another request was queued behind a wedged one"
+        );
     }
 
     #[test]
@@ -1738,7 +1838,10 @@ mod tests {
         // The same defect by the other route: a pass blocks the refresh timer
         // while it runs, so a Refresh nobody answers leaves the last sample on
         // screen with nothing re-reading it, exactly as a wedged refresh does.
-        assert!(COLLECT_TIMEOUT > CLOCK_TIMEOUT, "a pass is the heavier request");
+        assert!(
+            COLLECT_TIMEOUT > CLOCK_TIMEOUT,
+            "a pass is the heavier request"
+        );
 
         let (mut app, responses, requests) = detached_app();
         deliver_report(&mut app, &responses, host_report());
@@ -1748,7 +1851,13 @@ mod tests {
         app.collect_sent = Some(ago(COLLECT_TIMEOUT / 2));
         app.pump();
         assert!(!app.clocks_stale);
-        assert!(app.report.as_ref().expect("a report").clocks.core_mhz.is_known());
+        assert!(app
+            .report
+            .as_ref()
+            .expect("a report")
+            .clocks
+            .core_mhz
+            .is_known());
 
         app.collect_sent = Some(ago(COLLECT_TIMEOUT));
         app.pump();
@@ -1777,15 +1886,22 @@ mod tests {
 
         // However late it is, it is a real sample, and it is also the evidence
         // that the worker is answering again.
-        let mut clocks = Clocks::default();
-        clocks.core_mhz = Field::measured(3912.0);
+        let clocks = Clocks {
+            core_mhz: Field::measured(3912.0),
+            ..Default::default()
+        };
         responses
             .send(Response::Clocks(clocks))
             .expect("the app holds the receiver");
         app.pump();
         assert!(!app.clocks_stale);
         assert_eq!(
-            app.report.as_ref().expect("a report").clocks.core_mhz.value(),
+            app.report
+                .as_ref()
+                .expect("a report")
+                .clocks
+                .core_mhz
+                .value(),
             Some(&3912.0)
         );
         assert!(app.clocks_sent.is_none(), "the request was answered");
@@ -1870,22 +1986,22 @@ mod tests {
         // ellipsised. Widths are the DLU from the recovered templates.
         let values: &[(&str, f32)] = &[
             // CPU, dialog 129.
-            ("Apple M5", 140.0),            // Name
-            ("Apple M5", 73.0),             // Code Name
-            ("SoC (soldered)", 140.0),      // Package
-            ("Apple M5", 203.0),            // Specification
-            ("4368.5 MHz", 67.0),           // Core Speed
-            ("1.105 V", 48.0),              // Core Voltage
-            ("12 W", 31.0),                 // the TDP slot
-            ("4 x 128 KB", 66.0),           // L1 Data
+            ("Apple M5", 140.0),       // Name
+            ("Apple M5", 73.0),        // Code Name
+            ("SoC (soldered)", 140.0), // Package
+            ("Apple M5", 203.0),       // Specification
+            ("4368.5 MHz", 67.0),      // Core Speed
+            ("1.105 V", 48.0),         // Core Voltage
+            ("12 W", 31.0),            // the TDP slot
+            ("4 x 128 KB", 66.0),      // L1 Data
             ("6 x 128 KB", 66.0),
             ("16 MB", 66.0),
-            ("16-way", 32.0),               // the associativity box
-            ("154", 35.0),                  // an x86 Model, in decimal
-            ("10", 49.0),                   // Cores
-            ("10", 29.0),                   // Threads
+            ("16-way", 32.0), // the associativity box
+            ("154", 35.0),    // an x86 Model, in decimal
+            ("10", 49.0),     // Cores
+            ("10", 29.0),     // Threads
             // Bench, dialog 280.
-            ("x 5.07", 46.0),               // Multi Thread Ratio
+            ("x 5.07", 46.0), // Multi Thread Ratio
             ("Single 812  \u{b7}  Multi 4121  \u{b7}  x 5.07", 192.0),
             ("Run 1 \u{b7} 10 threads \u{b7} 812 / 4121", 192.0),
             // The Reference drop-down's kept runs.
@@ -1902,43 +2018,52 @@ mod tests {
             ("CPU-Z noise kernel (scalar) \u{b7} CPU-Z scale", 192.0),
             ("10 threads", 75.0),
             // Mainboard, dialog 131.
-            ("Apple Inc.", 197.0),          // Manufacturer
-            ("Mac17,2", 126.0),             // Model
-            ("Apple (iBoot)", 197.0),       // BIOS brand
-            ("Apple M5", 104.0),            // the chipset part box
+            ("Apple Inc.", 197.0),    // Manufacturer
+            ("Mac17,2", 126.0),       // Model
+            ("Apple (iBoot)", 197.0), // BIOS brand
+            ("Apple M5", 104.0),      // the chipset part box
             ("Intel Z790", 104.0),
-            ("0x12B", 45.0),                // CPU Microcode
-            ("06/2026", 91.0),              // BIOS date
+            ("0x12B", 45.0),   // CPU Microcode
+            ("06/2026", 91.0), // BIOS date
             // Memory, dialog 132. The type box is the tightest fit on any tab:
             // 95 of the 96.5 px it has.
             ("LPDDR (on-package)", 67.0),
             ("DDR5", 67.0),
             ("16 GB", 67.0),
-            ("2800.0 MHz", 57.0),           // DRAM Frequency
-            ("36 clocks", 57.0),            // CAS# Latency
-            ("2T", 57.0),                   // Command Rate
+            ("2800.0 MHz", 57.0), // DRAM Frequency
+            ("36 clocks", 57.0),  // CAS# Latency
+            ("2T", 57.0),         // Command Rate
             // SPD, dialog 133.
             ("DDR5-5600", 85.0),
             ("Micron Technology", 85.0),
             ("MTC16C2085S1EC56BA1", 85.0),
-            ("16 GB", 62.0),                // Module Size
-            ("18/2025", 62.0),              // Week/Year
-            ("2800.0 MHz", 47.0),           // Profile #1 frequency
-            ("1.10 V", 47.0),               // Profile #1 voltage
+            ("16 GB", 62.0),      // Module Size
+            ("18/2025", 62.0),    // Week/Year
+            ("2800.0 MHz", 47.0), // Profile #1 frequency
+            ("1.10 V", 47.0),     // Profile #1 voltage
             // Graphics, dialog 203.
-            ("Apple M5 GPU", 139.0),        // Name
-            ("1398.0 MHz", 63.0),           // GFX Core
-            ("10", 39.0),                   // Cores
-            ("Unified (LPDDR)", 71.0),      // memory Type
-            ("128 bit", 71.0),              // Bus Width
+            ("Apple M5 GPU", 139.0),   // Name
+            ("1398.0 MHz", 63.0),      // GFX Core
+            ("10", 39.0),              // Cores
+            ("Unified (LPDDR)", 71.0), // memory Type
+            ("128 bit", 71.0),         // Bus Width
             // About, dialog 134: our own widths, and the source legend, which
             // holds the longest strings anywhere in the program.
             ("0.1.0", 86.0),
             ("macos", 86.0),
             ("Darwin 27.2.0", 191.0),
-            ("looked up in X-CPU-Z's own table from a hardware identifier", 205.0),
-            ("read from the hardware itself (CPUID, MIDR_EL1, an MSR)", 205.0),
-            ("from a firmware table (SMBIOS/DMI, ACPI, device tree)", 205.0),
+            (
+                "looked up in X-CPU-Z's own table from a hardware identifier",
+                205.0,
+            ),
+            (
+                "read from the hardware itself (CPUID, MIDR_EL1, an MSR)",
+                205.0,
+            ),
+            (
+                "from a firmware table (SMBIOS/DMI, ACPI, device tree)",
+                205.0,
+            ),
             ("measured by timing, so it varies between refreshes", 205.0),
             ("reported by the operating system", 205.0),
         ];
@@ -2195,7 +2320,10 @@ mod tests {
             // and the reason moves to the hover.
             let driver = Field::<f64>::needs_driver("SPD/SMBus needs a kernel extension");
             let shown = driver.display();
-            assert_eq!(shown, "\u{2014} (needs driver (SPD/SMBus needs a kernel extension))");
+            assert_eq!(
+                shown,
+                "\u{2014} (needs driver (SPD/SMBus needs a kernel extension))"
+            );
             assert!(!skin::value_fits(ctx, &shown, 57.0));
             assert_eq!(skin::value_box_text(ctx, &shown, false, 57.0), "\u{2014}");
             assert!(skin::field_tip(&driver).contains("SPD/SMBus needs a kernel extension"));
@@ -2216,7 +2344,10 @@ mod tests {
                 skin::value_box_text(ctx, "\u{2014} (not reported)", false, 67.0),
                 "\u{2014} (not reported)"
             );
-            assert_eq!(skin::value_box_text(ctx, "\u{2014}", false, 24.0), "\u{2014}");
+            assert_eq!(
+                skin::value_box_text(ctx, "\u{2014}", false, 24.0),
+                "\u{2014}"
+            );
         });
     }
 
@@ -2259,8 +2390,10 @@ mod tests {
             // The empty-SPD explanation carries the pass's notes, so it is as
             // long as the backend made it.
             let mut r = host_report();
-            r.note("Memory is on-package: there is no SPD EEPROM or SMBus to read, so the SPD tab \
-                    is empty by construction.");
+            r.note(
+                "Memory is on-package: there is no SPD EEPROM or SMBus to read, so the SPD tab \
+                    is empty by construction.",
+            );
             assert!(skin::paragraph_fits(ctx, &no_modules_text(&r), 247.0, 64.0));
             assert!(skin::paragraph_fits(
                 ctx,
@@ -2289,10 +2422,14 @@ mod tests {
         let _ = ctx.run(Default::default(), |ctx| {
             let small = |t: &str| skin::text_px(ctx, t, skin::small_font());
             let button = |t: &str| skin::text_px(ctx, t, skin::body_font()) + 2.0 * 5.0;
-            let version = small(&format!("{}  ver. {}", xcpuz_core::DISPLAY_NAME, env!("CARGO_PKG_VERSION")));
+            let version = small(&format!(
+                "{}  ver. {}",
+                xcpuz_core::DISPLAY_NAME,
+                env!("CARGO_PKG_VERSION")
+            ));
             for second in [skin::TOOLTIP_HINT, "detection stopped", "clocks stale"] {
-                let used = version + small(second) + button("Refresh") + button("Copy Report")
-                    + 3.0 * 4.0;
+                let used =
+                    version + small(second) + button("Refresh") + button("Copy Report") + 3.0 * 4.0;
                 assert!(
                     used <= 406.0 - 12.0,
                     "the status bar needs {used:.1} px of the 394 the window gives it"
@@ -2335,10 +2472,7 @@ mod tests {
     /// no display has: whether a box holds a picture or is empty cannot be
     /// asserted about a string, so it is counted. An empty slot paints its
     /// border and nothing else.
-    fn shapes_in_slot(
-        slot: (f32, f32, f32, f32),
-        mut draw: impl FnMut(&mut Dlg<'_>),
-    ) -> usize {
+    fn shapes_in_slot(slot: (f32, f32, f32, f32), mut draw: impl FnMut(&mut Dlg<'_>)) -> usize {
         let ctx = Context::default();
         skin::install(&ctx);
         let area = std::cell::Cell::new(egui::Rect::NOTHING);
@@ -2384,9 +2518,7 @@ mod tests {
         );
 
         let mut gpu = 0usize;
-        let graphics = shapes_in_slot((202.0, 39.0, 24.0, 21.0), |d| {
-            graphics_tab(d, &r, &mut gpu)
-        });
+        let graphics = shapes_in_slot((202.0, 39.0, 24.0, 21.0), |d| graphics_tab(d, &r, &mut gpu));
         assert!(
             graphics >= 12,
             "the GPU's logo slot was painted with {graphics} shapes, which is not a picture"
