@@ -2746,14 +2746,24 @@ cpu MHz\t\t: 3700.000
     // rather than checked-in blobs so that a reader can see what each one
     // claims the machine is.
 
+    // Everything below builds a filesystem fixture, and is compiled off
+    // Windows only. The sysfs names these trees must create contain colons -
+    // PCI addresses like 0000:00:02.0, powercap zones like intel-rapl:0 - and
+    // Windows cannot put a colon in a filename. Those names are the data under
+    // test, so rewriting them would test something other than what runs on a
+    // Linux machine. The pure text parsers above stay host-independent.
+    #[cfg(not(windows))]
     use std::sync::atomic::{AtomicU32, Ordering};
+    #[cfg(not(windows))]
     use std::time::{SystemTime, UNIX_EPOCH};
 
     /// A throwaway filesystem root.
+    #[cfg(not(windows))]
     struct Tree {
         base: PathBuf,
     }
 
+    #[cfg(not(windows))]
     impl Tree {
         fn new(tag: &str) -> Tree {
             static SEQ: AtomicU32 = AtomicU32::new(0);
@@ -2798,6 +2808,7 @@ cpu MHz\t\t: 3700.000
         }
     }
 
+    #[cfg(not(windows))]
     impl Drop for Tree {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.base);
@@ -2805,6 +2816,7 @@ cpu MHz\t\t: 3700.000
     }
 
     /// One `cpuN/cache/indexM` directory.
+    #[cfg(not(windows))]
     fn cache_index(t: &Tree, cpu: u32, idx: u32, level: u8, kind: &str, size: &str, shared: &str) {
         let d = format!("/sys/devices/system/cpu/cpu{cpu}/cache/index{idx}");
         t.file(&format!("{d}/level"), &level.to_string());
@@ -2815,6 +2827,7 @@ cpu MHz\t\t: 3700.000
         t.file(&format!("{d}/coherency_line_size"), "64");
     }
 
+    #[cfg(not(windows))]
     fn topology(t: &Tree, cpu: u32, package: u32, core: u32, siblings: &str) {
         let d = format!("/sys/devices/system/cpu/cpu{cpu}/topology");
         t.file(&format!("{d}/physical_package_id"), &package.to_string());
@@ -2822,6 +2835,7 @@ cpu MHz\t\t: 3700.000
         t.file(&format!("{d}/thread_siblings_list"), siblings);
     }
 
+    #[cfg(not(windows))]
     fn cpufreq(
         t: &Tree,
         cpu: u32,
@@ -2840,6 +2854,7 @@ cpu MHz\t\t: 3700.000
     }
 
     /// The common `/proc` and `/etc` files every tree needs.
+    #[cfg(not(windows))]
     fn base_host(t: &Tree, cpuinfo: &str, mem_total_kb: u64) {
         t.raw("/proc/cpuinfo", cpuinfo.as_bytes());
         t.file(
@@ -2854,6 +2869,7 @@ cpu MHz\t\t: 3700.000
         );
     }
 
+    #[cfg(not(windows))]
     fn full_dmi(t: &Tree) {
         let d = "/sys/class/dmi/id";
         t.file(&format!("{d}/board_vendor"), "ASUSTeK COMPUTER INC.");
@@ -2871,6 +2887,7 @@ cpu MHz\t\t: 3700.000
 
     /// Collect a whole report from a tree, with no live probe standing in for
     /// anything the tree does not state.
+    #[cfg(not(windows))]
     fn survey_and_report(root: &Root, on_arm: bool, root_user: bool) -> (CpuSurvey, SystemReport) {
         let probes = HostProbes::filesystem_only(on_arm, root_user);
         let survey = CpuSurvey::take(root, probes.core_type);
@@ -2880,6 +2897,7 @@ cpu MHz\t\t: 3700.000
         (survey, r)
     }
 
+    #[cfg(not(windows))]
     fn cluster<'a>(r: &'a SystemReport, name: &str) -> &'a CoreCluster {
         r.topology
             .clusters
@@ -2888,6 +2906,7 @@ cpu MHz\t\t: 3700.000
             .unwrap_or_else(|| panic!("no cluster named {name:?}"))
     }
 
+    #[cfg(not(windows))]
     fn cache_of(list: &[CacheLevel], level: u8, kind: CacheKind) -> &CacheLevel {
         list.iter()
             .find(|c| c.level == level && c.kind == kind)
@@ -2900,6 +2919,7 @@ cpu MHz\t\t: 3700.000
     /// siblings, and 8 E cores with one thread each on CPUs 16-23. The E cores
     /// come in two four-core clusters sharing one L2, which is the geometry a
     /// per-level cache count has to get right.
+    #[cfg(not(windows))]
     fn hybrid_intel_desktop() -> Tree {
         let t = Tree::new("hybrid");
         base_host(
@@ -2940,11 +2960,13 @@ cpu MHz\t\t: 3700.000
     /// CPUID leaf 0x1A core types for the tree above. Nothing in sysfs
     /// distinguishes a P core from an E core, so this is what the backend gets
     /// by executing the leaf on each CPU.
+    #[cfg(not(windows))]
     fn intel_hybrid_core_type(cpu: u32) -> Option<u32> {
         Some(if cpu < 16 { 0x40 } else { 0x20 })
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn a_hybrid_desktop_counts_cores_threads_and_cache_instances_per_geometry() {
         let t = hybrid_intel_desktop();
         let root = t.root();
@@ -3040,6 +3062,7 @@ cpu MHz\t\t: 3700.000
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn without_the_core_types_a_hybrid_part_reports_no_clusters() {
         // sysfs alone cannot tell a P core from an E core. The counts stay
         // right and the breakdown is simply absent, rather than being invented
@@ -3057,6 +3080,7 @@ cpu MHz\t\t: 3700.000
 
     /// A single-cluster Cortex-A72 board: four cores, no SMT, no SMBIOS and no
     /// cpufreq — a device tree and `/proc/cpuinfo` are the whole story.
+    #[cfg(not(windows))]
     fn arm_board() -> Tree {
         let t = Tree::new("arm");
         base_host(
@@ -3090,6 +3114,7 @@ cpu MHz\t\t: 3700.000
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn an_arm_board_with_no_dmi_is_identified_from_the_device_tree() {
         let t = arm_board();
         let root = t.root();
@@ -3142,6 +3167,7 @@ cpu MHz\t\t: 3700.000
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn arm_clusters_are_named_from_the_midr_the_kernel_publishes() {
         // The same board turned big.LITTLE: four A53s and two A72s. Here the
         // designs do come from the tree, so the breakdown and its names are
@@ -3182,6 +3208,7 @@ cpu MHz\t\t: 3700.000
     // ------------------------------------------------------------------- a VM
 
     #[test]
+    #[cfg(not(windows))]
     fn in_a_vm_the_clock_falls_back_to_cpuinfo_and_firmware_placeholders_are_refused() {
         let t = Tree::new("vm");
         base_host(
@@ -3245,6 +3272,7 @@ cpu MHz\t\t: 3700.000
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn a_cluster_without_topology_reports_no_core_count_rather_than_its_threads() {
         // A big.LITTLE tree that publishes MIDR_EL1 per CPU, so the clusters are
         // identifiable, but no topology/ directory, so nothing says how many
@@ -3277,6 +3305,7 @@ cpu MHz\t\t: 3700.000
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn a_present_but_unreadable_dmi_table_is_a_privilege_not_a_missing_module() {
         // The other side of the branch above: dmi-sysfs is loaded, so the
         // directory is there and the table is simply not readable as this user.
@@ -3292,6 +3321,7 @@ cpu MHz\t\t: 3700.000
     // -------------------------------------------------------- offline CPUs
 
     #[test]
+    #[cfg(not(windows))]
     fn offline_cpus_are_counted_but_never_described() {
         // Eight CPUs present, booted with only four online: the sibling
         // threads of cpu0 and cpu1's cores are up, cpu4-7 are not. An offline
@@ -3343,6 +3373,7 @@ cpu MHz\t\t: 3700.000
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn a_machine_wide_mask_that_will_not_read_falls_back_to_the_per_cpu_flag() {
         // Without /sys/devices/system/cpu/online there is still an `online`
         // attribute inside each directory; cpu0's is absent on most kernels
@@ -3361,6 +3392,7 @@ cpu MHz\t\t: 3700.000
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn with_no_cpu_directories_at_all_the_count_comes_from_cpuinfo() {
         // A kernel built without CONFIG_SYSFS: /proc/cpuinfo lists only the
         // CPUs that are up, so present and online are the same set.
@@ -3377,6 +3409,7 @@ cpu MHz\t\t: 3700.000
     // ------------------------------------------------------- reason mapping
 
     #[test]
+    #[cfg(not(windows))]
     fn an_absent_file_and_an_incomplete_one_are_different_reasons() {
         let t = Tree::new("reasons");
         let d = "/sys/class/dmi/id";
@@ -3412,6 +3445,7 @@ cpu MHz\t\t: 3700.000
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn a_source_that_lacks_the_field_is_not_reported_rather_than_absent() {
         // /proc/meminfo exists and reads fine but has no MemTotal line, and
         // /proc/cpuinfo exists with no "cpu MHz". Both are "the source did not
@@ -3442,6 +3476,7 @@ cpu MHz\t\t: 3700.000
     /// root ignores it and so do a few filesystems. When the probe reads back,
     /// there is no denial to assert and the caller has nothing to test.
     #[cfg(unix)]
+    #[cfg(not(windows))]
     fn denial_is_enforced(t: &Tree) -> bool {
         use std::os::unix::fs::PermissionsExt;
         t.raw("/denial-probe", b"x");
@@ -3454,6 +3489,7 @@ cpu MHz\t\t: 3700.000
 
     #[cfg(unix)]
     #[test]
+    #[cfg(not(windows))]
     fn a_read_the_kernel_refuses_names_the_privilege_that_would_lift_it() {
         use std::os::unix::fs::PermissionsExt;
         let t = Tree::new("denied");
@@ -3494,6 +3530,7 @@ cpu MHz\t\t: 3700.000
 
     #[cfg(unix)]
     #[test]
+    #[cfg(not(windows))]
     fn a_barred_dmi_record_leaves_a_slot_known_but_undescribed() {
         use std::os::unix::fs::PermissionsExt;
         let t = Tree::new("dmi-entries");
@@ -3531,6 +3568,7 @@ cpu MHz\t\t: 3700.000
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn a_readable_dmi_table_decodes_the_modules_and_the_socket() {
         let t = Tree::new("dmi-table");
         base_host(&t, "processor\t: 0\nvendor_id\t: GenuineIntel", 32_000_000);
@@ -3572,6 +3610,7 @@ cpu MHz\t\t: 3700.000
     // ---------------------------------------------------- PCI and graphics
 
     #[test]
+    #[cfg(not(windows))]
     fn bridges_and_gpus_are_named_by_id_and_never_guessed() {
         let t = Tree::new("pci");
         base_host(&t, "processor\t: 0\nvendor_id\t: GenuineIntel", 8_000_000);
@@ -3627,6 +3666,7 @@ cpu MHz\t\t: 3700.000
 
     #[cfg(unix)]
     #[test]
+    #[cfg(not(windows))]
     fn a_gpu_with_a_driver_link_is_named_after_the_driver() {
         let t = Tree::new("drm-driver");
         base_host(&t, "processor\t: 0", 8_000_000);
@@ -3658,6 +3698,7 @@ cpu MHz\t\t: 3700.000
     // ------------------------------------------------------- the seam itself
 
     #[test]
+    #[cfg(not(windows))]
     fn the_system_root_is_the_default_and_says_nothing_about_itself() {
         assert!(Root::system().is_system());
         assert!(Root::default().is_system());
@@ -3672,6 +3713,7 @@ cpu MHz\t\t: 3700.000
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn an_absolute_path_is_resolved_under_the_root_and_not_against_it() {
         // `Path::join` discards the base when given an absolute path, which
         // would read the live /sys from under a fixture.
@@ -3687,6 +3729,7 @@ cpu MHz\t\t: 3700.000
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn an_empty_tree_leaves_every_field_with_a_reason() {
         // The degenerate case: a root with nothing in it. Nothing may be
         // invented, and nothing may be left at the model's default.

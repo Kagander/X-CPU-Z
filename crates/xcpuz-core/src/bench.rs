@@ -486,20 +486,20 @@ mod tests {
         // The counter has to be published per batch; if it is only written when
         // a worker exits, every progress callback sees zero and the bar and the
         // number disagree with each other for the whole run.
+        //
+        // The run asks for a long phase and cancels itself the moment it sees
+        // a score, rather than guessing a duration: one unit is a whole tile
+        // row, and an unoptimised build on a slow machine can take longer over
+        // one of those than any wall-clock guess short enough to keep this
+        // test quick.
         let stop = Arc::new(AtomicBool::new(false));
         let mut nonzero = 0;
-        let _ = run_phase(
-            Phase::Single,
-            1,
-            Duration::from_millis(600),
-            &stop,
-            &mut |p| {
-                if p.score > 0.0 {
-                    nonzero += 1;
-                }
-                true
-            },
-        );
+        let _ = run_phase(Phase::Single, 1, Duration::from_secs(30), &stop, &mut |p| {
+            if p.score > 0.0 {
+                nonzero += 1;
+            }
+            nonzero == 0
+        });
         assert!(nonzero > 0, "no progress callback carried a running score");
     }
 
