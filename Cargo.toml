@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/xcpuz-core", "crates/xcpuz-gui"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 # Set from the highest rust-version declared anywhere in Cargo.lock
 # (image 0.25 and the icu crates, via eframe). Raise it with the lockfile.
