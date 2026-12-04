@@ -2998,7 +2998,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xcpuz-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "libc",
  "windows-sys 0.59.0",
@@ -3006,7 +3006,7 @@ dependencies = [
 
 [[package]]
 name = "xcpuz-gui"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "eframe",
  "egui",
