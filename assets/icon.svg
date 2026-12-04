@@ -1,0 +1,58 @@
+<!--
+  xcpuz application icon: "Open Quadrant".
+
+  A four-cell processor die on a slate plate, ringed by contacts. Three cells
+  are resolved: filled, each carrying a dot standing for the source the value
+  was read from. The fourth is left as a hollow outline. That is the app's one
+  rule drawn rather than written - a reading it could not take is reported as
+  Unknown, never filled in with a plausible default.
+
+  Drawn on a 1024 grid. Meaningful content stays inside a centred 820 safe area
+  so the macOS mask does not clip it. The tile carries its own dark background,
+  so the icon never depends on the desktop behind it for contrast.
+
+  This is the single source for every rendered size; regenerate them with
+  dist/make-icon.sh after changing it.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="xcpuz-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#25384D"/>
+      <stop offset="1" stop-color="#101822"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1024" height="1024" rx="230" ry="230" fill="url(#xcpuz-bg)"/>
+  <rect x="8" y="8" width="1008" height="1008" rx="225" ry="225" fill="none" stroke="#7A93A8" stroke-opacity="0.30" stroke-width="16"/>
+
+  <g fill="#9CB4C6">
+    <rect x="296" y="166" width="108" height="84" rx="20"/>
+    <rect x="458" y="166" width="108" height="84" rx="20"/>
+    <rect x="620" y="166" width="108" height="84" rx="20"/>
+    <rect x="296" y="774" width="108" height="84" rx="20"/>
+    <rect x="458" y="774" width="108" height="84" rx="20"/>
+    <rect x="620" y="774" width="108" height="84" rx="20"/>
+    <rect x="166" y="296" width="84" height="108" rx="20"/>
+    <rect x="166" y="458" width="84" height="108" rx="20"/>
+    <rect x="166" y="620" width="84" height="108" rx="20"/>
+    <rect x="774" y="296" width="84" height="108" rx="20"/>
+    <rect x="774" y="458" width="84" height="108" rx="20"/>
+    <rect x="774" y="620" width="84" height="108" rx="20"/>
+  </g>
+
+  <rect x="232" y="232" width="560" height="560" rx="52" ry="52" fill="#3D5770"/>
+  <rect x="248" y="248" width="528" height="528" rx="40" ry="40" fill="none" stroke="#6E8CA5" stroke-opacity="0.55" stroke-width="14"/>
+
+  <g fill="#C08BFF">
+    <rect x="276" y="276" width="212" height="212" rx="40"/>
+    <rect x="536" y="276" width="212" height="212" rx="40"/>
+    <rect x="276" y="536" width="212" height="212" rx="40"/>
+  </g>
+  <g fill="#122029" fill-opacity="0.60">
+    <circle cx="382" cy="382" r="34"/>
+    <circle cx="642" cy="382" r="34"/>
+    <circle cx="382" cy="642" r="34"/>
+  </g>
+
+  <rect x="566" y="566" width="152" height="152" rx="24" fill="none" stroke="#B9CFE0" stroke-width="60"/>
+</svg>
