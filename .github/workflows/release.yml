@@ -1,0 +1,125 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build and attach the binaries to
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    name: macOS (universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      # One download that runs on both Apple Silicon and Intel. The two slices
+      # are built separately and joined with lipo; there is no single target
+      # that produces a fat binary.
+      - name: Build both slices
+        run: |
+          cargo build --release -p xcpuz-gui --target aarch64-apple-darwin
+          cargo build --release -p xcpuz-gui --target x86_64-apple-darwin
+          mkdir -p build
+          lipo -create -output build/xcpuz \
+            target/aarch64-apple-darwin/release/xcpuz \
+            target/x86_64-apple-darwin/release/xcpuz
+          lipo -info build/xcpuz
+
+      - name: Wrap it in the app bundle
+        run: ./dist/bundle-macos.sh build/xcpuz
+
+      # ditto preserves the bundle bit and the ad-hoc signature; zip does not.
+      # The app ships on its own, so the download opens with a double-click.
+      - name: Package
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p out
+          ditto -c -k --sequesterRsrc --keepParent dist/X-CPU-Z.app \
+            "out/X-CPU-Z-${TAG#v}-macos-universal.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: out/*.zip
+          if-no-files-found: error
+
+  windows:
+    name: Windows (${{ matrix.label }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            label: x64
+          - target: aarch64-pc-windows-msvc
+            label: arm64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # The arm64 build is a cross-compile from the x64 runner. MSVC ships the
+      # arm64 linker, so no extra toolchain is needed.
+      - name: Build
+        run: cargo build --release -p xcpuz-gui --target ${{ matrix.target }}
+
+      - name: Package
+        shell: pwsh
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          New-Item -ItemType Directory -Force -Path stage, out | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/xcpuz.exe" "stage/X-CPU-Z.exe"
+          Copy-Item README.md, LICENSE stage/
+          $ver = $env:TAG -replace '^v', ''
+          Compress-Archive -Path stage/* -DestinationPath "out/X-CPU-Z-$ver-windows-${{ matrix.label }}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.label }}
+          path: out/*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Attach the binaries to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          ls -l assets
+          # The tag is pushed before this runs, so --verify-tag is a real check
+          # rather than a formality.
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "X-CPU-Z ${TAG#v}" \
+              --notes "Binaries are attached below. See the README for what each platform can read."
+          fi
+          gh release upload "$TAG" assets/*.zip --clobber

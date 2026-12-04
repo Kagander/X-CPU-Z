@@ -4,16 +4,25 @@
 # A bare Mach-O binary runs and draws a window, but macOS treats it as a
 # faceless process: no Dock name, no bundle identifier, and screen-recording or
 # accessibility grants have nothing to attach to. A GUI tool wants a bundle.
+#
+# With no argument it builds for this host. Given one, it wraps that binary
+# instead, which is how the release workflow ships a universal build.
 set -eu
 cd "$(dirname "$0")/.."
-cargo build --release -p xcpuz-gui
+if [ $# -ge 1 ]; then
+  BIN=$1
+  [ -f "$BIN" ] || { echo "no such binary: $BIN" >&2; exit 1; }
+else
+  cargo build --release -p xcpuz-gui
+  BIN=target/release/xcpuz
+fi
 # The bundle directory is what Finder and the Dock show, so it carries
 # the display name. Everything inside it - the executable, the icon file,
 # the identifier - keeps the short name, which is why the paths below do
 # not match the directory.
 APP="dist/X-CPU-Z.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/xcpuz "$APP/Contents/MacOS/xcpuz"
+cp "$BIN" "$APP/Contents/MacOS/xcpuz"
 # Committed rather than rendered here: building the app should not need a
 # browser. Regenerate it with dist/make-icon.sh after editing assets/icon.svg.
 cp dist/xcpuz.icns "$APP/Contents/Resources/xcpuz.icns"
