@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/xcpuz-core", "crates/xcpuz-gui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT"
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true

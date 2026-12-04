@@ -1,0 +1,37 @@
+[package]
+name = "xcpuz-core"
+description = "Cross-platform CPU, mainboard, memory and GPU detection"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# Opt-in: reads /dev/cpu/N/msr on Linux, which needs CAP_SYS_RAWIO.
+msr = []
+
+[dependencies]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  # Topology and caches via GetLogicalProcessorInformationEx, and the raw
+  # SMBIOS tables via GetSystemFirmwareTable('RSMB') — the only unprivileged
+  # source of the socket designation, the memory type and the module list.
+  "Win32_System_SystemInformation",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+  # CallNtPowerInformation(ProcessorInformation) is the only unprivileged
+  # source of per-logical-processor MaxMhz/CurrentMhz/MhzLimit on Windows.
+  "Win32_System_Power",
+  # GetTokenInformation(TokenElevation): whether MSR-class reads could ever
+  # succeed if a driver were present.
+  "Win32_Security",
+] }

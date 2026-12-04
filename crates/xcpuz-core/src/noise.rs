@@ -1,0 +1,385 @@
+//! The CPU-Z benchmark workload, ported.
+//!
+//! This is a faithful port of the kernel CPU-Z 3.0.2 scores its "CPU Single
+//! Thread" and "CPU Multi Thread" numbers with, recovered from `cpuz_x64.exe`:
+//! a tiled render of fractal Brownian motion over 2D simplex noise. The
+//! constants, octave counts, weight tables, rotation matrix, gradient hash and
+//! blend are all taken from the binary rather than guessed, and the scoring
+//! formula below is theirs.
+//!
+//! Where it came from, so a maintainer can check the work:
+//!
+//! | piece | address in cpuz_x64.exe |
+//! |---|---|
+//! | run method, scoring | `0x14031bd30` (`CNoise3` vtable slot 4) |
+//! | per-tile pixel loop | `0x14031ba20` |
+//! | gradient table build | `0x14031b4a0` (`NoiseImpl` constructor) |
+//! | base simplex noise | `0x14031b5b0` (`NoiseImpl` slot 0) |
+//! | 10-octave field | `0x14031b2f0` (`NoiseImpl` slot 2) |
+//! | 7-octave field | `0x14031b1a0` (`NoiseImpl` slot 3) |
+//! | weight tables | `0x1404391a8` .. `0x14043921c` |
+//!
+//! # What this can and cannot tell you
+//!
+//! CPU-Z's score is `work / elapsed_ms / 10` — the throughput of *their
+//! compiled x86-64 binary*. An ARM machine cannot execute that binary, so a
+//! port necessarily measures a different compilation of the same algorithm.
+//! This is the same basis on which Cinebench and Geekbench compare across
+//! instruction sets, and it carries the same caveat: part of any gap between
+//! two platforms is the compiler and the ISA rather than the processor.
+//!
+//! There is a second, larger caveat. CPU-Z ships three implementations of this
+//! kernel — a scalar one, `NoiseAVX2ImplV2`, and `NoiseAVX512Impl` — chosen by
+//! the benchmark version in its Bench tab. The vector ones measure 256- and
+//! 512-bit SIMD throughput, which has no equivalent on AArch64 (NEON is 128-bit
+//! and Apple Silicon has no SVE). **This port corresponds to the scalar
+//! implementation**, so a comparison is only meaningful against a Windows run
+//! of the non-AVX benchmark version.
+
+/// Entries in the gradient lookup table.
+const GRAD_LEN: usize = 4096;
+
+/// `sin(i) * 43758.5453`, the hash from the usual GLSL noise one-liner, which
+/// CPU-Z tabulates once at startup instead of evaluating per sample.
+const GRAD_MAGIC: f32 = 43758.547;
+
+/// One table step in radians: `2 * pi / 4096`.
+///
+/// The table covers one full period of the sine, which is why the lookup index
+/// is `fract(d / 2pi) * 4096` — the division and the table length are two
+/// halves of one tabulated `sin`.
+const GRAD_STEP: f32 = 0.0015339808;
+
+/// Skew and unskew factors for the 2D simplex grid: `(sqrt(3) - 1) / 2` and
+/// `(3 - sqrt(3)) / 6`.
+const F2: f32 = 0.36602542;
+const G2: f32 = 0.21132487;
+/// `1 / sqrt(3)`: the offset of the last simplex corner, `1 - 2 * G2`.
+const CORNER2: f32 = 0.57735026;
+
+/// `1 / (2 * pi)`, which turns the hash dot product into a table index.
+const INV_TWO_PI: f32 = 0.15915495;
+
+/// The two dot-product vectors the gradient hash uses.
+const HASH_A: (f32, f32) = (127.1, 311.70001);
+const HASH_B: (f32, f32) = (183.3, 269.5);
+
+/// The per-octave rotation, the standard fBm `mat2(1.6, 1.2, -1.2, 1.6)`.
+const ROT: (f32, f32) = (1.6, 1.2);
+
+/// Both fields scale the pixel coordinate by this before the first octave.
+const INV_1024: f32 = 0.0009765625;
+
+/// Octave weights of the 10-octave field, absolute-value accumulator.
+const W_ABS: [f32; 10] = [
+    0.8, 0.56, 0.392, 0.2744, 0.19208, 0.1344_5599, 0.0941_1919, 0.0658_8344, 0.0461_1840,
+    0.0322_8288,
+];
+/// Octave weights of the 10-octave field, signed accumulator.
+const W_SIGNED: [f32; 10] = [
+    0.7, 0.42, 0.252, 0.1512, 0.0907_2002, 0.0544_3202, 0.0326_5921, 0.0195_9553, 0.0117_5732,
+    0.0070_5439,
+];
+/// Octave weights of the 7-octave field.
+const W_FBM: [f32; 7] = [
+    0.4, 0.144, 0.0864, 0.05184, 0.0311_0401, 0.0186_6240, 0.0111_9744,
+];
+
+/// Every octave scales its sample by this before weighting.
+const AMPLITUDE: f32 = 40.0;
+
+/// The gradient table, built once.
+///
+/// `OnceLock` rather than a `static mut`: CPU-Z guards the same table with a
+/// one-shot flag and builds it on whichever thread gets there first, which is
+/// a data race it gets away with because every thread computes the same bytes.
+/// There is no reason to reproduce that part.
+static GRAD: std::sync::OnceLock<Box<[f32; GRAD_LEN]>> = std::sync::OnceLock::new();
+
+fn grad_table() -> &'static [f32; GRAD_LEN] {
+    GRAD.get_or_init(|| {
+        let mut t = Box::new([0.0f32; GRAD_LEN]);
+        for (i, slot) in t.iter_mut().enumerate() {
+            let v = ((i as f32) * GRAD_STEP).sin() * GRAD_MAGIC;
+            // Truncation, not floor: the original takes `v - (float)(int)v`,
+            // which for a negative sample leaves a negative fraction, and the
+            // table keeps that asymmetry.
+            let frac = v - (v as i32) as f32;
+            *slot = frac * 2.0 - 1.0;
+        }
+        t
+    })
+}
+
+/// `v - trunc(v)`, wrapped into `[0, 1)`, as the original computes it.
+#[inline(always)]
+fn fract_positive(v: f32) -> f32 {
+    let f = v - (v as i32) as f32;
+    if f < 0.0 {
+        f + 1.0
+    } else {
+        f
+    }
+}
+
+/// One gradient pair for an integer lattice point.
+#[inline(always)]
+fn gradient(table: &[f32; GRAD_LEN], i: f32, j: f32) -> (f32, f32) {
+    let u = fract_positive((i * HASH_A.0 + j * HASH_A.1) * INV_TWO_PI);
+    let v = fract_positive((j * HASH_B.0 + i * HASH_B.1) * INV_TWO_PI);
+    // `u` and `v` are in [0, 1), so the product is in [0, 4096). The `min`
+    // costs nothing measurable and makes a rounding surprise impossible.
+    let ui = ((u * GRAD_LEN as f32) as usize).min(GRAD_LEN - 1);
+    let vi = ((v * GRAD_LEN as f32) as usize).min(GRAD_LEN - 1);
+    (table[ui], table[vi])
+}
+
+/// 2D simplex noise, the base every octave samples.
+#[inline]
+pub fn simplex(table: &[f32; GRAD_LEN], x: f32, y: f32) -> f32 {
+    let s = (x + y) * F2;
+    let i = (x + s).floor();
+    let j = (y + s).floor();
+    let t = (i + j) * G2;
+    let x0 = (x - i) + t;
+    let y0 = (y - j) + t;
+
+    // Which half of the unit square the point fell in decides the middle
+    // corner, and so which of the two simplices of this cell is in play.
+    let (i1, j1) = if x0 > y0 { (1.0, 0.0) } else { (0.0, 1.0) };
+
+    let x1 = (x0 - i1) + G2;
+    let y1 = (y0 - j1) + G2;
+    let x2 = x0 - CORNER2;
+    let y2 = y0 - CORNER2;
+
+    // Radial falloff per corner, clamped at zero so a corner outside the
+    // kernel's support contributes nothing.
+    let t0 = (0.5 - (x0 * x0 + y0 * y0)).max(0.0);
+    let t1 = (0.5 - (x1 * x1 + y1 * y1)).max(0.0);
+    let t2 = (0.5 - (x2 * x2 + y2 * y2)).max(0.0);
+
+    let (gx0, gy0) = gradient(table, i, j);
+    let (gx1, gy1) = gradient(table, i + i1, j + j1);
+    let (gx2, gy2) = gradient(table, i + 1.0, j + 1.0);
+
+    // The falloff is raised to the fourth as ((t*t)*t)*t, matching the original
+    // association order so the rounding is the same.
+    let q0 = ((t0 * t0) * t0) * t0;
+    let q1 = ((t1 * t1) * t1) * t1;
+    let q2 = ((t2 * t2) * t2) * t2;
+
+    q1 * (gx1 * x1 + gy1 * y1) + q0 * (gx0 * x0 + gy0 * y0) + q2 * (gx2 * x2 + gy2 * y2)
+}
+
+/// The 10-octave field, scaled 1.1/1024, with separate signed and absolute
+/// accumulators folded together at the end.
+#[inline]
+pub fn field_a(table: &[f32; GRAD_LEN], px: i32, py: i32) -> f32 {
+    let mut y = (py as f32 * 1.1) * INV_1024;
+    let mut x = (px as f32 * 1.1) * INV_1024;
+    let mut signed = 0.0f32;
+    let mut absolute = 0.0f32;
+    for k in 0..10 {
+        let n = simplex(table, x, y) * AMPLITUDE;
+        let ny = x * ROT.1 + y * ROT.0;
+        x = x * ROT.0 - y * ROT.1;
+        y = ny;
+        signed += n * W_SIGNED[k];
+        absolute += (n * W_ABS[k]).abs();
+    }
+    (((signed + absolute) * signed) * 8.0) * absolute + 0.2
+}
+
+/// The 7-octave turbulence field, scaled 2.2/1024, accumulating `|v| + v`.
+#[inline]
+pub fn field_b(table: &[f32; GRAD_LEN], px: i32, py: i32) -> f32 {
+    let mut y = (py as f32 * 2.2) * INV_1024;
+    let mut x = (px as f32 * 2.2) * INV_1024;
+    let mut acc = 0.0f32;
+    for w in W_FBM {
+        let v = (simplex(table, x, y) * AMPLITUDE) * w;
+        let ny = x * ROT.1 + y * ROT.0;
+        x = x * ROT.0 - y * ROT.1;
+        y = ny;
+        acc += v.abs() + v;
+    }
+    acc
+}
+
+#[inline(always)]
+fn saturate(v: f32) -> f32 {
+    if v < 0.0 {
+        0.0
+    } else if v > 1.0 {
+        1.0
+    } else {
+        v
+    }
+}
+
+/// One pixel: both fields, blended and clamped the way the tile loop does.
+///
+/// Returned as the three channel values rather than written to a buffer; the
+/// caller consumes them so the computation cannot be optimised away, and no
+/// framebuffer has to exist for a benchmark nobody looks at.
+#[inline]
+pub fn pixel(table: &[f32; GRAD_LEN], x: i32, y: i32) -> (f32, f32, f32) {
+    let a = field_a(table, x, y);
+    let b = field_b(table, x, y);
+    let shade = saturate(b * 0.6 + 0.5);
+    let sum = saturate(b + a);
+    (sum, shade, shade * 0.9)
+}
+
+/// Render a tile and return the pixels rendered, which is the unit CPU-Z's
+/// score counts.
+pub fn render_tile(x0: i32, y0: i32, w: i32, h: i32) -> u64 {
+    let table = grad_table();
+    let mut sink = 0.0f32;
+    for y in y0..y0 + h {
+        for x in x0..x0 + w {
+            let (r, g, b) = pixel(table, x, y);
+            sink += r + g + b;
+        }
+    }
+    std::hint::black_box(sink);
+    (w as u64) * (h as u64)
+}
+
+/// The frame CPU-Z renders, and the tile height it splits it into.
+///
+/// The run method divides the frame height by 8 per dispatch, and each work
+/// item covers the full width.
+pub const FRAME_W: i32 = 1024;
+pub const FRAME_H: i32 = 1024;
+pub const TILE_H: i32 = FRAME_H / 8;
+
+/// CPU-Z's score: work units per millisecond, divided by ten.
+pub fn score(pixels: u64, elapsed_ms: f64) -> f64 {
+    if elapsed_ms <= 0.0 {
+        return 0.0;
+    }
+    (pixels as f64 / elapsed_ms) / 10.0
+}
+
+/// Full-scale value of CPU-Z's score bars, per benchmark version.
+///
+/// Its bar position is `score * 100 / full_scale`, with the divisor held in the
+/// dialog at offset 492 and set from the benchmark version — 9216 for version
+/// 17, 12288 for version 19. The bars are therefore an absolute scale, not a
+/// comparison between the two runs on screen, which is why a typical score
+/// fills only part of one and both bars never sit at full together.
+pub const BAR_FULL_SCALE_V17: f64 = 9216.0;
+pub const BAR_FULL_SCALE_V19: f64 = 12288.0;
+
+/// The version this port corresponds to.
+pub const BAR_FULL_SCALE: f64 = BAR_FULL_SCALE_V19;
+
+/// The table, for cross-checking against values captured from the original.
+#[doc(hidden)]
+pub fn grad_table_for_test() -> &'static [f32; GRAD_LEN] {
+    grad_table()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_gradient_table_is_deterministic_and_bounded() {
+        let t = grad_table();
+        assert_eq!(t.len(), GRAD_LEN);
+        // `fract` of a signed value lies in (-1, 1), so the mapped entry lies
+        // in (-3, 1). The point of the assertion is that nothing is NaN or
+        // wild, which a mis-transcribed magic constant would produce.
+        for (i, &v) in t.iter().enumerate() {
+            assert!(v.is_finite(), "entry {i} is {v}");
+            assert!((-3.0..=1.0).contains(&v), "entry {i} out of range: {v}");
+        }
+        // Rebuilding gives the same bytes.
+        let again: Vec<f32> = (0..8)
+            .map(|i| {
+                let v = ((i as f32) * GRAD_STEP).sin() * GRAD_MAGIC;
+                (v - (v as i32) as f32) * 2.0 - 1.0
+            })
+            .collect();
+        assert_eq!(&t[..8], &again[..]);
+    }
+
+    #[test]
+    fn simplex_is_deterministic_and_finite() {
+        let t = grad_table();
+        for (x, y) in [(0.0, 0.0), (1.5, -2.25), (-7.75, 3.125), (100.0, 100.0)] {
+            let a = simplex(t, x, y);
+            let b = simplex(t, x, y);
+            assert_eq!(a, b, "not deterministic at ({x}, {y})");
+            assert!(a.is_finite(), "non-finite at ({x}, {y}): {a}");
+        }
+    }
+
+    #[test]
+    fn the_two_fields_differ_and_vary_across_the_frame() {
+        let t = grad_table();
+        let a = field_a(t, 10, 20);
+        let b = field_b(t, 10, 20);
+        assert!(a.is_finite() && b.is_finite());
+        assert_ne!(a, b, "the two fields should not coincide");
+        assert_ne!(
+            field_b(t, 10, 20),
+            field_b(t, 11, 20),
+            "the field should vary with x"
+        );
+        assert_ne!(
+            field_b(t, 10, 20),
+            field_b(t, 10, 21),
+            "the field should vary with y"
+        );
+    }
+
+    #[test]
+    fn pixels_are_clamped_to_the_unit_range() {
+        let t = grad_table();
+        for y in 0..24 {
+            for x in 0..24 {
+                let (r, g, b) = pixel(t, x * 7, y * 11);
+                for (name, c) in [("r", r), ("g", g), ("b", b)] {
+                    assert!(
+                        (0.0..=1.0).contains(&c),
+                        "channel {name} out of range at ({x}, {y}): {c}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tile_reports_the_pixels_it_rendered() {
+        assert_eq!(render_tile(0, 0, 16, 8), 128);
+        assert_eq!(render_tile(100, 200, 4, 4), 16);
+    }
+
+    #[test]
+    fn the_score_is_work_per_millisecond_over_ten() {
+        // CPU-Z's own formula, so the arithmetic is worth pinning.
+        assert_eq!(score(1_000_000, 100.0), 1000.0);
+        assert_eq!(score(0, 100.0), 0.0);
+        assert_eq!(score(1000, 0.0), 0.0);
+    }
+
+    #[test]
+    fn a_typical_score_fills_only_part_of_the_bar() {
+        // CPU-Z's bars are an absolute scale. A score near the full-scale value
+        // is an exceptional machine; an ordinary one sits well short, which is
+        // the behaviour that makes the bar informative at a glance.
+        let frac = |s: f64| s / BAR_FULL_SCALE;
+        assert!(frac(677.0) < 0.1, "a single-thread score should be a short bar");
+        assert!((0.2..0.5).contains(&frac(4000.0)), "multi: {}", frac(4000.0));
+        assert!(frac(BAR_FULL_SCALE) == 1.0);
+    }
+
+    #[test]
+    fn the_frame_splits_into_eight_tile_rows() {
+        assert_eq!(FRAME_H / TILE_H, 8);
+    }
+}
