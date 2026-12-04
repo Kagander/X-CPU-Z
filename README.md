@@ -238,7 +238,11 @@ cargo check -p xcpuz-core --target aarch64-pc-windows-msvc
 
 ## Testing
 
-260 tests run on any host: 167 in the core and 92 in the GUI, plus a doc test.
+261 tests run on any host: 167 in the core and 93 in the GUI, plus a doc
+test. A few more than that are host-dependent and are compiled off Windows:
+the Linux filesystem fixtures, whose sysfs names contain colons that Windows
+cannot put in a filename, and the XDG path rules, which turn on a notion of
+"absolute" that Windows does not share.
 
 The platform parsers live in `parse/`, outside `backend/`, and are compiled
 unconditionally. A parser inside `#[cfg(target_os = ...)]` can only be built for

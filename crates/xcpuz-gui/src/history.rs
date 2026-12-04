@@ -824,26 +824,6 @@ mod tests {
         };
         let tail = Path::new(STORE_DIR).join(STORE_FILE);
 
-        let xdg = store_path(
-            Convention::Xdg,
-            env(vec![("XDG_CONFIG_HOME", "/cfg"), ("HOME", "/home/u")]),
-        )
-        .expect("a path");
-        assert_eq!(xdg, Path::new("/cfg").join(&tail));
-
-        // No XDG_CONFIG_HOME: the spec's default under HOME.
-        let fallback = store_path(Convention::Xdg, env(vec![("HOME", "/home/u")])).expect("a path");
-        assert_eq!(fallback, Path::new("/home/u/.config").join(&tail));
-
-        // A relative XDG_CONFIG_HOME is to be ignored, or the store moves with
-        // the working directory.
-        let relative = store_path(
-            Convention::Xdg,
-            env(vec![("XDG_CONFIG_HOME", "cfg"), ("HOME", "/home/u")]),
-        )
-        .expect("a path");
-        assert_eq!(relative, Path::new("/home/u/.config").join(&tail));
-
         let mac = store_path(Convention::Macos, env(vec![("HOME", "/Users/u")])).expect("a path");
         assert_eq!(
             mac,
@@ -865,5 +845,43 @@ mod tests {
         assert!(store_path(Convention::Windows, &nothing).is_none());
         // An empty variable is as good as an unset one.
         assert!(store_path(Convention::Macos, env(vec![("HOME", "")])).is_none());
+    }
+
+    // The XDG rules turn on whether a path is absolute, and that is decided by
+    // the host's path semantics rather than by the string: "/cfg" is absolute
+    // to Unix and relative to Windows, which has no drive letter to anchor it.
+    // Convention::Xdg is only ever selected on a Unix target, so these are
+    // checked where their notion of absolute is the one that applies.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_xdg_store_follows_the_spec() {
+        let env = |vars: Vec<(&'static str, &'static str)>| {
+            move |k: &str| {
+                vars.iter()
+                    .find(|(name, _)| *name == k)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        let tail = Path::new(STORE_DIR).join(STORE_FILE);
+
+        let xdg = store_path(
+            Convention::Xdg,
+            env(vec![("XDG_CONFIG_HOME", "/cfg"), ("HOME", "/home/u")]),
+        )
+        .expect("a path");
+        assert_eq!(xdg, Path::new("/cfg").join(&tail));
+
+        // No XDG_CONFIG_HOME: the spec's default under HOME.
+        let fallback = store_path(Convention::Xdg, env(vec![("HOME", "/home/u")])).expect("a path");
+        assert_eq!(fallback, Path::new("/home/u/.config").join(&tail));
+
+        // A relative XDG_CONFIG_HOME is to be ignored, or the store moves with
+        // the working directory.
+        let relative = store_path(
+            Convention::Xdg,
+            env(vec![("XDG_CONFIG_HOME", "cfg"), ("HOME", "/home/u")]),
+        )
+        .expect("a path");
+        assert_eq!(relative, Path::new("/home/u/.config").join(&tail));
     }
 }
