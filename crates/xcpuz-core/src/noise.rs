@@ -294,8 +294,80 @@ pub fn score(pixels: u64, elapsed_ms: f64) -> f64 {
 pub const BAR_FULL_SCALE_V17: f64 = 9216.0;
 pub const BAR_FULL_SCALE_V19: f64 = 12288.0;
 
-/// The version this port corresponds to.
-pub const BAR_FULL_SCALE: f64 = BAR_FULL_SCALE_V19;
+/// Which CPU-Z benchmark a run measures.
+///
+/// CPU-Z's Bench tab selector does not choose an instruction set. It chooses
+/// between different workloads, and the two are not comparable — which is the
+/// whole reason the selector exists, and why this is recorded with every run.
+///
+/// The dispatcher is `cpuz_x64.exe` at 0x14034e220. It masks the selected
+/// tag with `0xffffff00` and builds a different class for each version:
+///
+/// | version | tag | class vtable | run methods |
+/// |---|---|---|---|
+/// | 17 | `0x17016400` | `0x14043abc8` | `0x14031ce80`, `0x14031ca50` |
+/// | 19 | `0x19016400` | `0x140439180` (`CNoise3`) | `0x14031bd30`, `0x14031c240` |
+///
+/// The noise factory at 0x14031c750 — which builds the scalar, AVX2 and
+/// AVX-512 implementations — sits on the version 19 path only. Handed a
+/// version 17 tag it destroys the existing object, writes null and returns
+/// without constructing anything, so version 17's kernel is a separate
+/// implementation reached through its own class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Version {
+    V17,
+    V19,
+}
+
+impl Version {
+    /// The versions this port implements, in the order CPU-Z lists them.
+    pub const ALL: &'static [Version] = &[Version::V19];
+
+    /// What CPU-Z's own selector calls it.
+    ///
+    /// The tag decodes directly: `0x19016400` reads as 19.01.64.
+    pub fn label(self) -> &'static str {
+        match self {
+            Version::V17 => "Version 17.01.64",
+            Version::V19 => "Version 19.01.64",
+        }
+    }
+
+    /// The tag CPU-Z's selector hands to the version dispatcher.
+    pub fn tag(self) -> u32 {
+        match self {
+            Version::V17 => 0x1701_6400,
+            Version::V19 => 0x1901_6400,
+        }
+    }
+
+    /// Full scale of the score bars for this version.
+    pub fn bar_full_scale(self) -> f64 {
+        match self {
+            Version::V17 => BAR_FULL_SCALE_V17,
+            Version::V19 => BAR_FULL_SCALE_V19,
+        }
+    }
+
+    /// Identifies the workload in a stored run.
+    ///
+    /// Version 19 keeps the string earlier builds wrote, so runs kept before
+    /// there was anything to choose between stay readable and keep comparing
+    /// against the version they were actually measured with.
+    pub fn kernel_id(self) -> &'static str {
+        match self {
+            Version::V17 => "cpuz-noise-v17-1",
+            Version::V19 => "cpuz-noise-scalar-1",
+        }
+    }
+
+    /// The version a stored run's kernel id names, if this build knows it.
+    pub fn from_kernel_id(id: &str) -> Option<Version> {
+        [Version::V17, Version::V19]
+            .into_iter()
+            .find(|v| v.kernel_id() == id)
+    }
+}
 
 /// The table, for cross-checking against values captured from the original.
 #[doc(hidden)]
@@ -389,11 +461,36 @@ mod tests {
     }
 
     #[test]
+    fn the_two_benchmark_versions_are_never_confused() {
+        // CPU-Z's selector picks a workload, not an instruction set, and two
+        // versions' scores are not comparable. Everything that distinguishes
+        // them has to actually differ, or a stored run from one will quietly
+        // be compared against the other.
+        assert_ne!(Version::V17.kernel_id(), Version::V19.kernel_id());
+        assert_ne!(Version::V17.bar_full_scale(), Version::V19.bar_full_scale());
+        assert_ne!(Version::V17.tag(), Version::V19.tag());
+        assert_ne!(Version::V17.label(), Version::V19.label());
+
+        // Runs kept before there was a choice were all version 19, and say so.
+        assert_eq!(Version::V19.kernel_id(), "cpuz-noise-scalar-1");
+        assert_eq!(
+            Version::from_kernel_id("cpuz-noise-scalar-1"),
+            Some(Version::V19)
+        );
+        assert_eq!(Version::from_kernel_id("something else"), None);
+
+        // The tag decodes to the label CPU-Z shows.
+        assert_eq!(Version::V19.tag() >> 24, 0x19);
+        assert_eq!(Version::V17.tag() >> 24, 0x17);
+    }
+
+    #[test]
     fn a_typical_score_fills_only_part_of_the_bar() {
         // CPU-Z's bars are an absolute scale. A score near the full-scale value
         // is an exceptional machine; an ordinary one sits well short, which is
         // the behaviour that makes the bar informative at a glance.
-        let frac = |s: f64| s / BAR_FULL_SCALE;
+        let full = Version::V19.bar_full_scale();
+        let frac = |s: f64| s / full;
         assert!(
             frac(677.0) < 0.1,
             "a single-thread score should be a short bar"
@@ -403,7 +500,7 @@ mod tests {
             "multi: {}",
             frac(4000.0)
         );
-        assert!(frac(BAR_FULL_SCALE) == 1.0);
+        assert!(frac(full) == 1.0);
     }
 
     #[test]

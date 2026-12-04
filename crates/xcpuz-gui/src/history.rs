@@ -17,7 +17,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use xcpuz_core::bench::BenchResult;
+use xcpuz_core::bench::{BenchResult, Version};
 use xcpuz_core::SystemReport;
 
 /// The build that wrote a record. Scores are one build's own scale, so this is
@@ -108,28 +108,37 @@ pub struct SavedRun {
 }
 
 impl SavedRun {
-    /// A run measured here, now.
+    /// A run measured here, now, with the given benchmark version.
     ///
-    /// The version is this build's and is not a parameter: a record is only ever
-    /// written by the build that produced the scores in it.
-    pub fn measured_here(machine: Machine, result: BenchResult) -> Self {
+    /// The build version is this build's and is not a parameter: a record is
+    /// only ever written by the build that produced the scores in it. The
+    /// benchmark version is, because that one is the user's choice.
+    pub fn measured_here(machine: Machine, result: BenchResult, kernel: Version) -> Self {
         Self {
             version: CRATE_VERSION.to_string(),
-            kernel: xcpuz_core::bench::KERNEL_ID.to_string(),
+            kernel: kernel.kernel_id().to_string(),
             machine,
             result,
         }
     }
 
-    /// Whether this build measured it, which is what decides whether its score
-    /// is on the same scale as a score measured now.
-    pub fn is_this_build(&self) -> bool {
-        self.version == CRATE_VERSION && self.is_this_kernel()
+    /// Whether this build measured it with the benchmark now selected, which is
+    /// what decides whether its score is on the same scale as one measured now.
+    pub fn is_this_build(&self, kernel: Version) -> bool {
+        self.version == CRATE_VERSION && self.is_this_kernel(kernel)
     }
 
-    /// Whether it was measured with the workload this build scores.
-    pub fn is_this_kernel(&self) -> bool {
-        self.kernel == xcpuz_core::bench::KERNEL_ID
+    /// Whether it was measured with the workload now selected.
+    ///
+    /// A version 17 score against a version 19 one is two different workloads,
+    /// so this is what stops the tab drawing a percentage between them.
+    pub fn is_this_kernel(&self, kernel: Version) -> bool {
+        self.kernel == kernel.kernel_id()
+    }
+
+    /// The benchmark version it was measured with, when this build knows it.
+    pub fn kernel_version(&self) -> Option<Version> {
+        Version::from_kernel_id(&self.kernel)
     }
 
     /// Whether it was measured on the given machine.
@@ -138,8 +147,8 @@ impl SavedRun {
     }
 
     /// Whether it can stand in for a run made here without qualification.
-    pub fn is_comparable(&self, m: &Machine) -> bool {
-        self.is_this_build() && self.is_machine(m)
+    pub fn is_comparable(&self, m: &Machine, kernel: Version) -> bool {
+        self.is_this_build(kernel) && self.is_machine(m)
     }
 
     /// The record's line in the file.
@@ -512,7 +521,11 @@ mod tests {
 
     #[test]
     fn a_record_survives_the_round_trip() {
-        let run = SavedRun::measured_here(machine("Apple M5", 10), result(812.25, 4121.5, 10));
+        let run = SavedRun::measured_here(
+            machine("Apple M5", 10),
+            result(812.25, 4121.5, 10),
+            Version::V19,
+        );
         let back = decode(&run.encode()).expect("a line this build wrote");
         assert_eq!(back.version, CRATE_VERSION);
         assert_eq!(back.machine.cpu.as_deref(), Some("Apple M5"));
@@ -531,7 +544,7 @@ mod tests {
             cpu: Some("Weird\tCPU\nName".to_string()),
             threads: Some(4),
         };
-        let line = SavedRun::measured_here(m, result(10.0, 20.0, 4)).encode();
+        let line = SavedRun::measured_here(m, result(10.0, 20.0, 4), Version::V19).encode();
         // Seven separators for eight fields: tag, version, kernel, cpu,
         // machine threads, run threads, single, multi.
         assert_eq!(line.matches('\t').count(), 7, "{line:?}");
@@ -541,21 +554,58 @@ mod tests {
     }
 
     #[test]
+    fn a_stored_run_remembers_which_benchmark_measured_it() {
+        // CPU-Z's two benchmark versions are different workloads. A record has
+        // to say which one produced it, or the tab will draw a percentage
+        // between two numbers that measure different things.
+        let m = machine("Apple M5", 10);
+        let v19 = SavedRun::measured_here(m.clone(), result(812.0, 4120.0, 10), Version::V19);
+        let v17 = SavedRun::measured_here(m.clone(), result(812.0, 4120.0, 10), Version::V17);
+
+        assert_eq!(v19.kernel_version(), Some(Version::V19));
+        assert_eq!(v17.kernel_version(), Some(Version::V17));
+
+        // Identical numbers, and still not each other's reference.
+        assert_eq!(v19.result, v17.result);
+        assert!(v19.is_comparable(&m, Version::V19));
+        assert!(!v19.is_comparable(&m, Version::V17));
+        assert!(!v17.is_comparable(&m, Version::V19));
+
+        // Runs kept before there was anything to choose were version 19, and
+        // the id they were written with still reads as version 19.
+        let legacy = SavedRun {
+            kernel: "cpuz-noise-scalar-1".to_string(),
+            ..v19.clone()
+        };
+        assert_eq!(legacy.kernel_version(), Some(Version::V19));
+        assert!(legacy.is_this_kernel(Version::V19));
+
+        // A workload this build does not know is not guessed at.
+        let alien = SavedRun {
+            kernel: "something-else".to_string(),
+            ..v19
+        };
+        assert_eq!(alien.kernel_version(), None);
+        assert!(!alien.is_this_kernel(Version::V19));
+        assert!(!alien.is_this_kernel(Version::V17));
+    }
+
+    #[test]
     fn a_run_from_another_workload_is_not_comparable() {
         // Changing the kernel changes what a score means, and the crate
         // version does not move when it does. A record naming a different
         // workload must not be offered as a like-for-like reference.
         let m = machine("Apple M5", 10);
-        let mut r = SavedRun::measured_here(m.clone(), result(800.0, 4000.0, 10));
-        assert!(r.is_this_kernel());
-        assert!(r.is_comparable(&m));
+        let mut r = SavedRun::measured_here(m.clone(), result(800.0, 4000.0, 10), Version::V19);
+        assert!(r.is_this_kernel(Version::V19));
+        assert!(r.is_comparable(&m, Version::V19));
         r.kernel = "something-else".to_string();
-        assert!(!r.is_this_kernel());
+        assert!(!r.is_this_kernel(Version::V19));
         assert!(
-            !r.is_this_build(),
+            !r.is_this_build(Version::V19),
             "a foreign workload is not this build's scale"
         );
-        assert!(!r.is_comparable(&m));
+        assert!(!r.is_comparable(&m, Version::V19));
     }
 
     #[test]
@@ -568,8 +618,16 @@ mod tests {
 
     #[test]
     fn malformed_lines_are_dropped_and_their_neighbours_kept() {
-        let good = SavedRun::measured_here(machine("Apple M5", 10), result(800.0, 4000.0, 10));
-        let other = SavedRun::measured_here(machine("Apple M5", 10), result(810.0, 4100.0, 10));
+        let good = SavedRun::measured_here(
+            machine("Apple M5", 10),
+            result(800.0, 4000.0, 10),
+            Version::V19,
+        );
+        let other = SavedRun::measured_here(
+            machine("Apple M5", 10),
+            result(810.0, 4100.0, 10),
+            Version::V19,
+        );
         let bad = [
             "",
             "   ",
@@ -605,7 +663,8 @@ mod tests {
 
     #[test]
     fn a_record_whose_machine_was_never_identified_is_kept_as_unidentified() {
-        let run = SavedRun::measured_here(Machine::default(), result(100.0, 200.0, 2));
+        let run =
+            SavedRun::measured_here(Machine::default(), result(100.0, 200.0, 2), Version::V19);
         let back = decode(&run.encode()).expect("a run with no machine is still a run");
         assert!(back.machine.cpu.is_none());
         assert!(back.machine.threads.is_none());
@@ -633,23 +692,27 @@ mod tests {
     #[test]
     fn a_run_is_comparable_only_to_its_own_build_on_its_own_machine() {
         let here = machine("Apple M5", 10);
-        let mine = SavedRun::measured_here(here.clone(), result(800.0, 4000.0, 10));
-        assert!(mine.is_comparable(&here));
+        let mine = SavedRun::measured_here(here.clone(), result(800.0, 4000.0, 10), Version::V19);
+        assert!(mine.is_comparable(&here, Version::V19));
 
         let older = SavedRun {
             version: "0.0.9".to_string(),
             ..mine.clone()
         };
-        assert!(!older.is_this_build());
+        assert!(!older.is_this_build(Version::V19));
         assert!(older.is_machine(&here));
         assert!(
-            !older.is_comparable(&here),
+            !older.is_comparable(&here, Version::V19),
             "a different build, a different scale"
         );
 
-        let elsewhere = SavedRun::measured_here(machine("Apple M4", 10), result(700.0, 3000.0, 10));
-        assert!(elsewhere.is_this_build());
-        assert!(!elsewhere.is_comparable(&here));
+        let elsewhere = SavedRun::measured_here(
+            machine("Apple M4", 10),
+            result(700.0, 3000.0, 10),
+            Version::V19,
+        );
+        assert!(elsewhere.is_this_build(Version::V19));
+        assert!(!elsewhere.is_comparable(&here, Version::V19));
     }
 
     #[test]
@@ -661,6 +724,7 @@ mod tests {
             h.push(SavedRun::measured_here(
                 m.clone(),
                 result(100.0 + i as f64, 1000.0, 10),
+                Version::V19,
             ));
         }
         assert_eq!(h.problem(), None, "writing a capped file should not fail");
@@ -705,6 +769,7 @@ mod tests {
         h2.push(SavedRun::measured_here(
             machine("Apple M5", 10),
             result(900.0, 5000.0, 10),
+            Version::V19,
         ));
         assert_eq!(h2.problem(), h2.read_problem.as_deref());
         assert!(
@@ -725,6 +790,7 @@ mod tests {
             seed.push(SavedRun::measured_here(
                 m.clone(),
                 result(100.0 + i as f64, 1000.0, 10),
+                Version::V19,
             ));
         }
 
@@ -735,6 +801,7 @@ mod tests {
         let lost = h.push(SavedRun::measured_here(
             m.clone(),
             result(900.0, 5000.0, 10),
+            Version::V19,
         ));
         assert_eq!(lost, 1, "one stored run was displaced");
         assert_eq!(h.stored().len(), MAX_RECORDS - 1);
@@ -754,13 +821,14 @@ mod tests {
         first.push(SavedRun::measured_here(
             m.clone(),
             result(800.0, 4000.0, 10),
+            Version::V19,
         ));
         // Written, but this session already shows it as its own run.
         assert!(first.stored().is_empty());
 
         let next = History::at(path.clone());
         assert_eq!(next.stored().len(), 1);
-        assert!(next.stored()[0].is_comparable(&m));
+        assert!(next.stored()[0].is_comparable(&m, Version::V19));
 
         let _ = fs::remove_dir_all(path.parent().expect("a directory of its own"));
     }
@@ -790,6 +858,7 @@ mod tests {
         blocked.push(SavedRun::measured_here(
             machine("Apple M5", 10),
             result(800.0, 4000.0, 10),
+            Version::V19,
         ));
         assert!(blocked
             .problem()
@@ -807,6 +876,7 @@ mod tests {
         h.push(SavedRun::measured_here(
             machine("Apple M5", 10),
             result(800.0, 4000.0, 10),
+            Version::V19,
         ));
         assert_eq!(h.runs.len(), 1);
         assert!(h.stored().is_empty());

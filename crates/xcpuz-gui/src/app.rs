@@ -2019,7 +2019,9 @@ mod tests {
             ("Stress 199:04 \u{2026} 9999 on 128 threads", 192.0),
             ("no second run yet \u{2014} run the benchmark again", 192.0),
             // The Benchmark drop-down's only entry, as bench.rs draws it.
-            ("CPU-Z noise kernel (scalar) \u{b7} CPU-Z scale", 192.0),
+            // The Benchmark selector, at its longest entry.
+            ("CPU-Z noise kernel \u{b7} Version 17.01.64", 192.0),
+            ("CPU-Z noise kernel \u{b7} Version 19.01.64", 192.0),
             ("10 threads", 75.0),
             // Mainboard, dialog 131.
             ("Apple Inc.", 197.0),    // Manufacturer

@@ -36,13 +36,14 @@ use std::time::{Duration, Instant};
 /// is theirs, not a choice made here.
 pub const SCALE: f64 = 10.0;
 
-/// Identifies the workload a score was measured with.
+/// Which CPU-Z benchmark a run measures.
 ///
 /// A score only means something next to another score of the same workload, so
-/// this is recorded with every kept run and two runs are only comparable when
-/// it matches. CPU-Z has the same problem and solves it the same way, with the
-/// version selector on its Bench tab. Change the kernel, change this.
-pub const KERNEL_ID: &str = "cpuz-noise-scalar-1";
+/// the version is recorded with every kept run and two runs are only comparable
+/// when it matches. CPU-Z has the same problem and solves it the same way, with
+/// the version selector on its Bench tab. See [`crate::noise::Version`] for
+/// what distinguishes the versions inside CPU-Z itself.
+pub use crate::noise::Version;
 
 /// How long each scored phase runs.
 ///
