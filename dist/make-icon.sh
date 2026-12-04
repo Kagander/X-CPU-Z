@@ -8,6 +8,7 @@
 #
 # Produces:
 #   dist/xcpuz.icns        the macOS bundle icon
+#   assets/icon.ico        the icon embedded in the Windows executable
 #   assets/icon-64.rgba    raw RGBA for the Linux/Windows window icon
 #
 # Both are committed, so building the app does not require a browser. Run this
@@ -49,8 +50,21 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$SET" -o dist/xcpuz.icns
 
+# The Windows shell reads a program's icon out of the executable, so the icon
+# has to exist as an .ico the Windows build can embed at link time. These are
+# the sizes Explorer asks for across its view modes.
+ICO="$WORK/ico"
+mkdir -p "$ICO"
+ICO_PNGS=""
+for s in 16 24 32 48 64 128 256; do
+  render "$s" "$ICO/$s.png"
+  ICO_PNGS="$ICO_PNGS $ICO/$s.png"
+done
+# shellcheck disable=SC2086  # the list is ours and holds no spaces
+python3 "$(dirname "$0")/png_to_ico.py" assets/icon.ico $ICO_PNGS
+
 # The window icon for platforms with no bundle to read one from.
 render 64 "$WORK/icon64.png"
 python3 "$(dirname "$0")/png_to_rgba.py" "$WORK/icon64.png" assets/icon-64.rgba
 
-echo "built dist/xcpuz.icns and assets/icon-64.rgba from assets/icon.svg"
+echo "built dist/xcpuz.icns, assets/icon.ico and assets/icon-64.rgba from assets/icon.svg"

@@ -50,11 +50,11 @@ def unfilter(raw, width, height, channels):
     return out
 
 
-def main():
-    src, dst = sys.argv[1], sys.argv[2]
-    data = open(src, "rb").read()
+def decode(path):
+    """Return (width, height, rgba_bytes) for a PNG this module supports."""
+    data = open(path, "rb").read()
     if data[:8] != b"\x89PNG\r\n\x1a\n":
-        raise SystemExit("%s is not a PNG" % src)
+        raise SystemExit("%s is not a PNG" % path)
 
     idat = bytearray()
     width = height = depth = ctype = interlace = None
@@ -86,8 +86,15 @@ def main():
             rgba += pixels[i : i + 3] + b"\xff"
         pixels = rgba
 
-    open(dst, "wb").write(bytes(pixels))
+    return width, height, bytes(pixels)
+
+
+def main():
+    src, dst = sys.argv[1], sys.argv[2]
+    width, height, pixels = decode(src)
+    open(dst, "wb").write(pixels)
     print("%s: %dx%d -> %s (%d bytes)" % (src, width, height, dst, len(pixels)))
 
 
-main()
+if __name__ == "__main__":
+    main()

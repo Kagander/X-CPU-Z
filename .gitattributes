@@ -5,6 +5,7 @@
 
 # Generated, and meaningless as a text diff.
 assets/icon-64.rgba binary
+assets/icon.ico     binary
 dist/xcpuz.icns     binary
 docs/*.png          binary
 

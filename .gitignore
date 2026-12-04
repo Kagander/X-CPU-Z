@@ -8,3 +8,6 @@
 /.idea/
 /.vscode/
 *.swp
+
+# Python leaves these behind when one dist script imports another.
+__pycache__/

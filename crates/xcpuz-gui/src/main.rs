@@ -127,4 +127,69 @@ mod tests {
         // Content, not one flat fill: the cells differ from the plate.
         assert_ne!(at(mid, mid), at(2, mid));
     }
+
+    /// The icon Explorer reads is a committed binary nothing else checks, so
+    /// a truncated or half-written file would reach a release unnoticed.
+    const ICON_ICO: &[u8] = include_bytes!("../../../assets/icon.ico");
+
+    #[test]
+    fn the_windows_icon_holds_the_sizes_explorer_asks_for() {
+        let u16_at = |i: usize| u16::from_le_bytes([ICON_ICO[i], ICON_ICO[i + 1]]);
+        let u32_at = |i: usize| {
+            u32::from_le_bytes([
+                ICON_ICO[i],
+                ICON_ICO[i + 1],
+                ICON_ICO[i + 2],
+                ICON_ICO[i + 3],
+            ]) as usize
+        };
+
+        assert_eq!(u16_at(0), 0, "reserved field");
+        assert_eq!(
+            u16_at(2),
+            1,
+            "resource type 1 is an icon, 2 would be a cursor"
+        );
+
+        let count = u16_at(4) as usize;
+        let mut sizes: Vec<u32> = Vec::with_capacity(count);
+        for i in 0..count {
+            let entry = 6 + 16 * i;
+            // A zero in the one-byte width field means 256; the field cannot
+            // hold that value.
+            let width = match ICON_ICO[entry] {
+                0 => 256,
+                w => u32::from(w),
+            };
+            assert_eq!(
+                ICON_ICO[entry + 1],
+                ICON_ICO[entry],
+                "{width}px entry is not square"
+            );
+            assert_eq!(u16_at(entry + 6), 32, "{width}px entry is not 32-bit");
+
+            let len = u32_at(entry + 8);
+            let offset = u32_at(entry + 12);
+            assert!(
+                offset + len <= ICON_ICO.len(),
+                "{width}px entry runs past the end of the file"
+            );
+            assert!(len > 0, "{width}px entry is empty");
+            sizes.push(width);
+        }
+
+        assert_eq!(sizes, [16, 24, 32, 48, 64, 128, 256]);
+    }
+
+    #[test]
+    fn the_name_in_the_windows_version_block_matches_the_one_the_app_shows() {
+        // build.rs cannot link against xcpuz-core, so it carries the name as a
+        // literal. This is the only thing keeping the two in step.
+        let build = include_str!("../build.rs");
+        assert!(
+            build.contains(&format!("\"{}\"", xcpuz_core::DISPLAY_NAME)),
+            "build.rs does not mention {}",
+            xcpuz_core::DISPLAY_NAME
+        );
+    }
 }
