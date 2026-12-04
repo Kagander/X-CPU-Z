@@ -5,8 +5,14 @@ members = ["crates/xcpuz-core", "crates/xcpuz-gui"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.75"
+# Set from the highest rust-version declared anywhere in Cargo.lock
+# (image 0.25 and the icu crates, via eframe). Raise it with the lockfile.
+rust-version = "1.88"
 license = "MIT"
+repository = "https://github.com/Kagander/X-CPU-Z"
+authors = ["Kagander"]
+keywords = ["cpuid", "hardware", "smbios", "sysinfo", "benchmark"]
+categories = ["hardware-support", "command-line-utilities"]
 
 [profile.release]
 opt-level = 2

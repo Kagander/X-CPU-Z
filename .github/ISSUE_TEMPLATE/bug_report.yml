@@ -1,0 +1,40 @@
+name: Bug report
+description: Something is wrong, missing or misreported
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Almost every bug here depends on what the machine reports, so the
+        report text below is the most useful thing you can include.
+
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: >
+        The output of `cargo run --release -p xcpuz-core --example dump`,
+        or the "Copy Report" button in the GUI. Redact anything you would
+        rather not publish; serial numbers and the host name are the only
+        identifying fields it prints.
+      render: text
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: OS and version
+      placeholder: macOS 15.1 / Ubuntu 24.04 / Windows 11 23H2
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What is wrong
+      description: >
+        Which field, what it shows, and what it should show. If a value is
+        reported as unknown, say what you expected and how you know.
+    validations:
+      required: true

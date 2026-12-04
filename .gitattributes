@@ -1,0 +1,12 @@
+* text=auto eol=lf
+
+# Shell scripts run through /bin/sh on macOS; a CRLF checkout breaks them.
+*.sh text eol=lf
+
+# Generated, and meaningless as a text diff.
+assets/icon-64.rgba binary
+dist/xcpuz.icns     binary
+docs/*.png          binary
+
+# Keep the lockfile out of diff summaries and merge noise.
+Cargo.lock linguist-generated=true merge=binary

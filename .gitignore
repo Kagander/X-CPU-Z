@@ -1,3 +1,10 @@
 /target/
-dist/X-CPU-Z.app/
 .DS_Store
+
+# The built macOS bundle, whatever it is called.
+/dist/*.app/
+
+# Editors
+/.idea/
+/.vscode/
+*.swp
