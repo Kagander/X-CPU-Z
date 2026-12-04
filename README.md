@@ -140,6 +140,16 @@ average over a machine held at load rather than a measurement taken for a
 fixed span from rest, so a part that throttles shows a figure that climbs and
 then sags.
 
+CPU-Z's Bench tab has a version selector, and it picks a *workload* rather
+than an instruction set: version 17 and version 19 are different
+implementations, reached through different classes in the binary, and their
+scores are not comparable. This program ports **version 19** and says so in
+its own selector, so a run is always labelled with the benchmark that
+produced it and a run kept under one version is never compared against
+another. Version 17 is not ported yet; CPU-Z builds for ARM64 have been seen
+offering version 17 only, so a score from one of those has nothing here to
+compare against.
+
 The kernel is a port of CPU-Z's own benchmark workload: a 1024x1024 simplex
 noise field, rendered a tile-row at a time. It was recovered from the shipped
 binary and checked against it rather than reimplemented from a description.

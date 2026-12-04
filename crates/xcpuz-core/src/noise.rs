@@ -2,7 +2,16 @@
 //!
 //! This is a faithful port of the kernel CPU-Z 3.0.2 scores its "CPU Single
 //! Thread" and "CPU Multi Thread" numbers with, recovered from `cpuz_x64.exe`:
-//! a tiled render of fractal Brownian motion over 2D simplex noise. The
+//! a tiled render of fractal Brownian motion over 2D simplex noise.
+//!
+//! Specifically, of **benchmark version 19**. CPU-Z's Bench tab selector picks
+//! between workloads, not instruction sets, and version 17 is a different
+//! implementation reached through a different class — see [`Version`]. Version
+//! 17 is not ported here, so a version 17 score from CPU-Z has nothing to
+//! compare against in this program and must not be read as though it did. CPU-Z
+//! builds for ARM64 have been seen offering version 17 only.
+//!
+//! The
 //! constants, octave counts, weight tables, rotation matrix, gradient hash and
 //! blend are all taken from the binary rather than guessed, and the scoring
 //! formula below is theirs.
