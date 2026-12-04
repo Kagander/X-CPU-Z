@@ -26,7 +26,16 @@ cp "$BIN" "$APP/Contents/MacOS/xcpuz"
 # Committed rather than rendered here: building the app should not need a
 # browser. Regenerate it with dist/make-icon.sh after editing assets/icon.svg.
 cp dist/xcpuz.icns "$APP/Contents/Resources/xcpuz.icns"
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+# Read rather than written here. A literal in this file is a second place
+# the version lives, and it drifted: every bundle from 0.1.0 to 0.1.2 told
+# Finder it was 0.1.0 while the app's own About box read the crate version.
+VERSION=$(awk '/^\[workspace\.package\]/{p=1; next} /^\[/{p=0} p && /^version[[:space:]]*=/{gsub(/[^0-9.]/, "", $0); print; exit}' Cargo.toml)
+case "$VERSION" in
+  [0-9]*.[0-9]*.[0-9]*) ;;
+  *) echo "could not read the version out of Cargo.toml (got '$VERSION')" >&2; exit 1 ;;
+esac
+
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -41,8 +50,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key>         <string>xcpuz</string>
   <key>CFBundleIconFile</key>           <string>xcpuz.icns</string>
   <key>CFBundlePackageType</key>        <string>APPL</string>
-  <key>CFBundleShortVersionString</key> <string>0.1.0</string>
-  <key>CFBundleVersion</key>            <string>0.1.0</string>
+  <key>CFBundleShortVersionString</key> <string>${VERSION}</string>
+  <key>CFBundleVersion</key>            <string>${VERSION}</string>
   <key>LSMinimumSystemVersion</key>     <string>11.0</string>
   <key>NSHighResolutionCapable</key>    <true/>
   <key>LSApplicationCategoryType</key>  <string>public.app-category.utilities</string>

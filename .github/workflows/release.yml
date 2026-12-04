@@ -57,6 +57,23 @@ jobs:
             *x86_64*) ;; *) echo "::error::no x86_64 slice" >&2; exit 1 ;;
           esac
 
+      # The bundle carried a hardcoded 0.1.0 through every release up to 0.1.2
+      # while the app's own About box read the crate version. The script now
+      # reads Cargo.toml, and this checks the result against the tag so the two
+      # cannot part company again.
+      - name: Check the bundle reports the version being released
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          want=${TAG#v}
+          got=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" \
+                  dist/X-CPU-Z.app/Contents/Info.plist)
+          echo "tag $want, bundle $got"
+          [ "$want" = "$got" ] || {
+            echo "::error::the bundle says $got but this is release $want" >&2
+            exit 1
+          }
+
       # ditto preserves the bundle bit and the ad-hoc signature; zip does not.
       # The app ships on its own, so the download opens with a double-click.
       - name: Package
