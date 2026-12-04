@@ -1,13 +1,13 @@
 //! Run the benchmark and print the scores.
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::time::Duration;
 use xcpuz_core::bench;
 
 fn main() {
     let threads = bench::default_threads();
     let stop = Arc::new(AtomicBool::new(false));
-    let d = Duration::from_secs(3);
+    // The duration the GUI uses, so the example measures what the app does.
+    let d = bench::PHASE;
     println!("running on {threads} threads, {:?} per phase\n", d);
     let mut last: Option<bench::Phase> = None;
     let r = bench::run(threads, d, &stop, &mut |p| {

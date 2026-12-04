@@ -115,10 +115,30 @@ steering did not hold.
 ## The benchmark
 
 The Bench tab keeps CPU-Z's shape: a single-thread score, a multi-thread
-score, the ratio between them, and a separate stress mode. The ratio says what the extra cores are
-worth on this machine. On this M5 it lands between 5.7x and 6.0x over 10
-cores run to run, or 57% to 60% of linear, for a 4+6 performance and
-efficiency split.
+score, the ratio between them, and a separate stress mode. The ratio says what
+the extra cores are worth on this machine. On this M5 it lands at 5.9x over 10
+cores, or 59% of linear, for a 4+6 performance and efficiency split. Four runs
+from an idle machine gave 5.89x to 5.93x; run back to back without an idle gap
+the ratio climbs past 6.2x, not because the extra cores do more but because the
+single-thread phase is then measured on a part that is already hot.
+
+Each scored phase runs for ten seconds, which is CPU-Z's own figure rather
+than a preference: its bench driver passes the literal `0x2710` as the
+duration to both phases, and the run methods read it as milliseconds. It is
+also the steadier measurement here. Interleaved three- and ten-second
+single-thread phases on this M5, four of each, measured a standard deviation
+of 1.11% at three seconds against 0.49% at ten, and a spread of 2.80% against
+1.06%. The ten-second mean came out 0.7% higher, not lower, which is inside
+the three-second runs' own scatter: the shorter phase is unsteady rather than
+inflated by a boost clock the longer one loses.
+
+The stress mode is the multi-thread phase with no end: the same tiles on the
+same threads, run until it is cancelled, reporting the multi-thread score
+throughout. CPU-Z does the same, from the same work-over-time figure. The
+number is on the same scale as a benchmark result but is not one — it is an
+average over a machine held at load rather than a measurement taken for a
+fixed span from rest, so a part that throttles shows a figure that climbs and
+then sags.
 
 The kernel is a port of CPU-Z's own benchmark workload: a 1024x1024 simplex
 noise field, rendered a tile-row at a time. It was recovered from the shipped

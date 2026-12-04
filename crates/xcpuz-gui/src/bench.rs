@@ -40,7 +40,8 @@ pub enum Kind {
 enum Msg {
     Progress(Progress),
     Done(BenchResult),
-    /// The run ended without a score: cancelled, or a stress run that stopped.
+    /// The run ended with no result to keep: cancelled, or a stress run, which
+    /// reports a score throughout but never produces one to store.
     Ended,
 }
 
@@ -233,6 +234,35 @@ pub fn running_line(p: &Progress) -> String {
     )
 }
 
+/// Elapsed time for a run with no end, at a width that does not grow.
+///
+/// Seconds alone would be fine for a scored phase and wrong here: a stress run
+/// is meant to be left going, and four digits of seconds would push the rest of
+/// the line out of the box it is drawn in.
+pub fn fmt_elapsed(d: std::time::Duration) -> String {
+    let secs = d.as_secs();
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// The "This Processor" line during a stress run.
+pub fn stress_line(p: &Progress, threads: usize) -> String {
+    format!(
+        "Stress {} \u{2026} {} on {threads} threads",
+        fmt_elapsed(p.elapsed),
+        fmt_score(p.score),
+    )
+}
+
+/// What the figure on screen during a stress run is.
+///
+/// It needs saying because the number sits on the multi-thread bar, where a
+/// benchmark result normally sits, and the two are not the same measurement.
+pub const STRESS_RUNNING_HELP: &str =
+    "The multi-thread score, averaged since the stress run began, on the same scale as a \
+     benchmark result. It is not one: a benchmark measures a fixed span from rest, while \
+     this is a machine held at full load, so a part that throttles will show a figure that \
+     climbs and then sags. CPU-Z reports its stress run the same way.";
+
 /// What the scores are and are not. CPU-Z's numbers come from a different
 /// workload and a different scale, and two numbers in the same units that mean
 /// different things are worse than no number at all.
@@ -318,7 +348,7 @@ pub struct Bench {
     /// The single-thread score reported at the end of the single-thread phase.
     ///
     /// `bench::run` only returns both scores together, so without this the
-    /// single-thread bar would sit empty for the three seconds the multi-thread
+    /// single-thread bar would sit empty for the whole time the multi-thread
     /// phase runs, having just measured a score.
     provisional_single: Option<f64>,
     results: Vec<BenchResult>,
@@ -433,23 +463,33 @@ impl Bench {
         }
     }
 
+    /// Act on one message from the worker.
+    fn handle(&mut self, msg: Msg) {
+        match msg {
+            Msg::Progress(p) => {
+                if p.phase == Phase::Single {
+                    self.provisional_single = Some(p.score);
+                }
+                self.live = Some(p);
+            }
+            // Only a completed scored run produces one of these, so this is
+            // the one path that keeps anything. A stress run reports a score
+            // throughout and still ends with `Ended`, which keeps nothing.
+            Msg::Done(r) => {
+                self.results.push(r);
+                self.record(r);
+                self.finish();
+            }
+            Msg::Ended => self.finish(),
+        }
+    }
+
     /// Drain the worker's messages. Called once per frame.
     pub fn poll(&mut self) {
         loop {
             let Some(rx) = self.rx.as_ref() else { return };
             match rx.try_recv() {
-                Ok(Msg::Progress(p)) => {
-                    if p.phase == Phase::Single {
-                        self.provisional_single = Some(p.score);
-                    }
-                    self.live = Some(p);
-                }
-                Ok(Msg::Done(r)) => {
-                    self.results.push(r);
-                    self.record(r);
-                    self.finish();
-                }
-                Ok(Msg::Ended) => self.finish(),
+                Ok(msg) => self.handle(msg),
                 Err(TryRecvError::Empty) => return,
                 // The worker is gone and said nothing more: whatever it was
                 // doing, it is not doing it now.
@@ -629,6 +669,23 @@ impl Bench {
                     }
                 }
                 _ => {}
+            }
+        }
+
+        if self.running == Some(Kind::Stress) && phase == Phase::Multi {
+            // A stress run loads every thread, so what it measures belongs
+            // beside the multi-thread score and nowhere near the single-thread
+            // one, which keeps showing whatever was last measured for it.
+            //
+            // The caption says which it is. The figure is on the same scale as
+            // a multi-thread result — same tiles, same thread count — but it is
+            // an average over a machine held at load, not a measurement taken
+            // for a fixed span from rest, and a reader comparing the two needs
+            // to be told that much. For the same reason no percentage against
+            // the reference is claimed here.
+            if let Some(live) = self.live.filter(|p| p.phase == Phase::Stress) {
+                this = Some(bar_fraction(live.score));
+                this_caption = format!("{} \u{2026} stress run", fmt_score(live.score));
             }
         }
 
@@ -823,8 +880,9 @@ impl Bench {
             running != Some(Kind::Bench),
         )
         .on_hover_text(
-            "Load every selected thread until cancelled. No score: it is for watching the clocks \
-             on the CPU tab while the machine is busy.",
+            "Load every selected thread until cancelled, reporting the multi-thread score as it \
+             goes. For watching what the clocks on the CPU tab do while the machine is held \
+             busy, and whether the score holds up with them.",
         )
         .clicked()
         {
@@ -871,22 +929,8 @@ impl Bench {
                 );
             }
             (None, _, Some(p)) if p.phase == Phase::Stress => {
-                // `bench::stress` documents itself as having no score and emits
-                // 0.0; formatting that as points would put a measurement in the
-                // box, in the colour of a real reading, that does not exist.
-                let line = format!(
-                    "Stress CPU \u{2026} {} threads, {:.0} s",
-                    self.threads,
-                    p.elapsed.as_secs_f64()
-                );
-                d.text_value(
-                    58.0,
-                    151.0,
-                    192.0,
-                    &line,
-                    "A stress run loads every thread and is not scored; watch the CPU tab's \
-                     clocks while it runs.",
-                );
+                let line = stress_line(p, self.threads);
+                d.text_value(58.0, 151.0, 192.0, &line, STRESS_RUNNING_HELP);
             }
             (None, _, Some(p)) => {
                 let line = running_line(p);
@@ -999,6 +1043,80 @@ mod tests {
 
     fn frac(score: f64) -> f32 {
         bar_fraction(score)
+    }
+
+    #[test]
+    fn a_stress_run_drives_the_multi_thread_bar_and_leaves_the_other_alone() {
+        // The bug this guards: every live path was gated on `Kind::Bench`, so
+        // during a stress run both groups sat frozen on the last result and the
+        // tab showed nothing moving at all.
+        let mut b = Bench::default();
+        b.results.push(result(800.0, 4000.0, 10));
+        b.running = Some(Kind::Stress);
+        b.live = Some(Progress {
+            phase: Phase::Stress,
+            fraction: 0.3,
+            score: 3600.0,
+            elapsed: Duration::from_secs(12),
+        });
+
+        let multi = b.bars(Phase::Multi);
+        assert_eq!(multi.this, Some(frac(3600.0)));
+        assert_eq!(multi.this_caption, "3600 \u{2026} stress run");
+
+        // The single-thread phase is not what a stress run loads, so its bar
+        // keeps the score that was actually measured for it.
+        let single = b.bars(Phase::Single);
+        assert_eq!(single.this, Some(frac(800.0)));
+        assert_eq!(single.this_caption, "800");
+    }
+
+    #[test]
+    fn a_stress_reading_is_never_compared_against_a_reference() {
+        // A percentage between a stress average and a benchmark result would
+        // be a figure about two different experiments.
+        let here = machine();
+        let mut b = Bench::default();
+        b.set_machine(here.clone());
+        b.results.push(result(800.0, 4000.0, 10));
+        b.history = History::with_stored(vec![saved(800.0, 2000.0, &here)]);
+        b.pinned = Some(Pick::Stored(0));
+        b.running = Some(Kind::Stress);
+        b.live = Some(Progress {
+            phase: Phase::Stress,
+            fraction: 0.3,
+            score: 3600.0,
+            elapsed: Duration::from_secs(12),
+        });
+
+        let multi = b.bars(Phase::Multi);
+        assert_eq!(multi.this_caption, "3600 \u{2026} stress run");
+        assert!(
+            !multi.this_caption.contains("faster") && !multi.this_caption.contains("slower"),
+            "a stress reading claimed a comparison: {}",
+            multi.this_caption
+        );
+    }
+
+    #[test]
+    fn a_stress_run_is_never_kept_as_a_result() {
+        // `stress` reports a score throughout, which makes it look like a
+        // measurement; nothing may store it. The worker only ever sends
+        // `Msg::Ended` for a stress run, and `Ended` keeps nothing.
+        let mut b = Bench::default();
+        b.handle(Msg::Progress(Progress {
+            phase: Phase::Stress,
+            fraction: 0.3,
+            score: 3600.0,
+            elapsed: Duration::from_secs(12),
+        }));
+        b.handle(Msg::Ended);
+        assert!(b.results.is_empty(), "a stress run reached the results");
+        assert!(
+            b.history.stored().is_empty(),
+            "a stress run reached the history"
+        );
+        assert!(b.live.is_none(), "the stress reading outlived the run");
     }
 
     #[test]
@@ -1528,8 +1646,18 @@ mod tests {
         b.live = Some(Progress {
             phase: Phase::Stress,
             fraction: 0.6,
-            score: 0.0,
+            score: 4063.0,
             elapsed: Duration::from_secs(9),
+        });
+        frame(&mut b);
+
+        // A stress run is meant to be left going; the line has to still fit
+        // after an hour of it, with a four-digit score beside the clock.
+        b.live = Some(Progress {
+            phase: Phase::Stress,
+            fraction: 0.2,
+            score: 9999.0,
+            elapsed: Duration::from_secs(3 * 3600 + 17 * 60 + 4),
         });
         frame(&mut b);
 

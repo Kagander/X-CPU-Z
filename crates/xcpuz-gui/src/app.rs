@@ -2013,6 +2013,10 @@ mod tests {
             // that says whose score it is fits on its own.
             ("Intel(R) Core(TM) i9-13900K", 192.0),
             ("CPU Multi Thread \u{2026} 4121 (1.5 s)", 192.0),
+            // A stress run is open-ended, so the worst case is a long one: the
+            // clock keeps growing where a phase's never does.
+            ("Stress 3:17 \u{2026} 9999 on 128 threads", 192.0),
+            ("Stress 199:04 \u{2026} 9999 on 128 threads", 192.0),
             ("no second run yet \u{2014} run the benchmark again", 192.0),
             // The Benchmark drop-down's only entry, as bench.rs draws it.
             ("CPU-Z noise kernel (scalar) \u{b7} CPU-Z scale", 192.0),
@@ -2223,6 +2227,8 @@ mod tests {
                 "600 \u{b7} Apple M4",
                 "2500 \u{b7} ver 0.0.9",
                 "2000 \u{b7} unidentified machine \u{b7} ver 0.0.9",
+                // The multi-thread bar during a stress run.
+                "9999 \u{2026} stress run",
             ] {
                 assert!(
                     skin::note_fits(ctx, caption, 185.0 - 4.0),

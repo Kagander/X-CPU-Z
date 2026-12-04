@@ -18,9 +18,15 @@
 //! application, and no benchmark of this size is.
 //!
 //! A useful check that the numbers mean something: on a part with four
-//! performance cores and six efficiency cores delivering roughly half the
-//! throughput each, the multi-to-single ratio should land near 4 + 6/2 = 7.
-//! An Apple M5 measures 7.3.
+//! performance cores and six efficiency cores, the multi-to-single ratio
+//! should land well below the ten threads it ran on, because the efficiency
+//! cores contribute less than the performance ones. An Apple M5 measures 5.9,
+//! or 59% of linear, over four runs from an idle machine.
+//!
+//! Measure it from idle. Run back to back the ratio climbs past 6.2, because
+//! the single-thread phase is then taken on a part still hot from the previous
+//! run's all-core phase - the denominator sags rather than the numerator
+//! rising.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -38,9 +44,30 @@ pub const SCALE: f64 = 10.0;
 /// version selector on its Bench tab. Change the kernel, change this.
 pub const KERNEL_ID: &str = "cpuz-noise-scalar-1";
 
-/// How long each scored phase runs. Long enough for the governor to settle on a
-/// clock, short enough that the whole tab finishes in a few seconds.
-pub const PHASE: Duration = Duration::from_secs(3);
+/// How long each scored phase runs.
+///
+/// CPU-Z's own figure, not a preference. Its two-phase bench driver passes the
+/// literal `0x2710` - 10000 - as the duration argument to both scored phases,
+/// and the run methods treat it as milliseconds, stopping at the first tile
+/// boundary at or past it. The call sites are `cpuz_x64.exe` at 0x14034dc89
+/// for the multi-thread phase and 0x14034dcfb for the single-thread one; the
+/// gate they feed is `1000 * (now - start) / freq >= duration`.
+///
+/// It is also the steadier measurement. Interleaving three-second and
+/// ten-second single-thread phases on an Apple M5, four of each so that drift
+/// over the session could not favour either, gave a standard deviation of
+/// 1.11% at three seconds against 0.49% at ten, and a spread of 2.80% against
+/// 1.06%: the shorter phase is about twice as noisy. Measure this with the
+/// release profile the app ships, not a default one - at `opt-level = 3` the
+/// same kernel scores around 38% higher, so figures from another build say
+/// nothing about this one.
+///
+/// What the longer phase does not do is lose a boost clock. The ten-second
+/// mean came out slightly *higher*, by 0.7%, which is inside the scatter of
+/// the three-second runs and is the direction a fixed startup cost spread over
+/// a longer window would push it. A three-second score is unsteady, not
+/// inflated.
+pub const PHASE: Duration = Duration::from_secs(10);
 
 /// Which part of a run is in progress.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,8 +92,19 @@ impl Phase {
 pub struct Progress {
     pub phase: Phase,
     /// 0.0 to 1.0 through this phase. Stress has no end, so it cycles.
+    ///
+    /// Nothing in the GUI reads this - its bar carries the score rather than
+    /// the time, the same way CPU-Z's does. It is here for callers that want a
+    /// progress indicator, and [`crate::bench`]'s example uses it to spot the
+    /// end of a phase.
     pub fraction: f32,
-    /// Score so far for the phase, in points.
+    /// Score so far, in points: the work done since the phase began over the
+    /// time it took, which is the same formula a finished phase is scored with.
+    ///
+    /// A stress run reports this too, and on the same scale - it renders the
+    /// same tiles on the same number of threads. It is an average since the run
+    /// began, not a current rate, so it settles rather than tracking a part
+    /// that throttles. CPU-Z computes its own live figure the same way.
     pub score: f64,
     pub elapsed: Duration,
 }
@@ -207,8 +245,6 @@ fn render_unit(row: u64) -> u64 {
     crate::noise::render_tile(0, y0, crate::noise::FRAME_W, crate::noise::TILE_H)
 }
 
-/// Iterations per batch between clock checks. Large enough that the timing call
-/// is noise, small enough that a cancel is honoured promptly.
 /// Tiles between clock checks. One tile is already milliseconds of work, so a
 /// single one is enough to keep a cancel prompt.
 const BATCH: u64 = 1;
@@ -354,43 +390,63 @@ pub fn run(
     }
 }
 
-/// Load every thread until cancelled.
+/// Load every thread until cancelled, reporting the score as it goes.
 ///
-/// Unlike the scored phases this has no end and no score: it exists to hold the
-/// machine at full load so the clocks, temperature and throttling behaviour can
-/// be watched on the other tabs.
+/// This is the multi-thread phase with no end: the same tiles, the same thread
+/// count, the same accounting, run until the caller's flag is set. CPU-Z does
+/// it the same way - its stress mode is the multi-thread run method called with
+/// a duration of -1 so the elapsed check never fires - and it reports a score
+/// throughout, from the same work-over-time figure, which is why this does too.
+///
+/// The number is therefore on the same scale as a multi-thread result and can
+/// be read beside one. What it is not is a benchmark result: it is an average
+/// over however long the run has been going, taken on a machine that has been
+/// held at full load rather than one measured for a fixed span from rest. A
+/// part that throttles will show it as a figure that climbs and then sags.
 pub fn stress(
     threads: usize,
     stop: &Arc<AtomicBool>,
     on_progress: &mut dyn FnMut(Progress) -> bool,
 ) {
     let threads = threads.max(1);
+    let total = Arc::new(AtomicU64::new(0));
     let start = Instant::now();
+    // A stress run has no duration of its own, so the phase flag that stops a
+    // scored phase early is never raised here; only the caller's flag ends it.
+    let never = Arc::new(AtomicBool::new(false));
+
     let workers: Vec<_> = (0..threads)
         .map(|i| {
+            let total = Arc::clone(&total);
             let stop = Arc::clone(stop);
+            let never = Arc::clone(&never);
             std::thread::spawn(move || {
                 set_worker_priority();
                 let _pinned = pin_worker(i);
-                let mut sink = 0u64;
-                let mut n = i as u64;
-                while !stop.load(Ordering::Relaxed) {
-                    sink ^= render_unit(n);
-                    n = n.wrapping_add(1);
-                }
-                std::hint::black_box(sink);
+                let stop = Stop {
+                    caller: stop,
+                    phase: never,
+                };
+                // The same worker loop the scored phases use, given a duration
+                // it cannot reach. Counting the work was the only thing this
+                // run was missing.
+                run_for(Duration::MAX, 0x1234_5678 ^ (i as u64), &stop, &total);
             })
         })
         .collect();
 
     while !workers.iter().all(|w| w.is_finished()) {
         let elapsed = start.elapsed();
-        // No completion to report, so the bar sweeps to show it is still going.
+        // There is no completion to report, so this sweeps rather than fills.
         let fraction = (elapsed.as_secs_f32() % 2.0) / 2.0;
+        let score = score_of(
+            total.load(Ordering::Relaxed),
+            elapsed.max(Duration::from_millis(1)),
+        );
         if !on_progress(Progress {
             phase: Phase::Stress,
             fraction,
-            score: 0.0,
+            score,
             elapsed,
         }) {
             stop.store(true, Ordering::Relaxed);
@@ -569,5 +625,36 @@ mod tests {
         });
         assert!(ticks >= 3);
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_stress_run_reports_a_score_while_it_runs() {
+        // The bug this guards: stress used to render tiles and throw away the
+        // count, so every Progress it emitted carried a score of zero and the
+        // tab had nothing to show. Stop on the first real reading rather than
+        // after a fixed time, because one tile on a debug build is slow enough
+        // that any guess would be flaky.
+        let stop = Arc::new(AtomicBool::new(false));
+        let start = Instant::now();
+        let mut seen = 0.0;
+        stress(2, &stop, &mut |p| {
+            assert_eq!(p.phase, Phase::Stress);
+            seen = p.score;
+            seen == 0.0
+        });
+        assert!(seen > 0.0, "a stress run reported no score at all");
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "stress did not stop when the callback refused"
+        );
+    }
+
+    #[test]
+    fn the_scored_phase_duration_is_the_one_cpuz_uses() {
+        // 0x2710 ms, read out of CPU-Z's bench driver; see the const's docs.
+        // Pinned because it is a recovered figure, not a tuning knob: changing
+        // it silently would make the scores a different measurement from the
+        // one the documentation describes.
+        assert_eq!(PHASE, Duration::from_millis(0x2710));
     }
 }
