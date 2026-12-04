@@ -106,6 +106,15 @@ impl Tab {
 }
 
 /// A plain-text report, in the spirit of CPU-Z's "Save Report".
+/// The name the program calls itself wherever a person reads it.
+///
+/// The crate, the binary, the bundle identifier and the on-disk history
+/// folder are all still `xcpuz`: those are identifiers, and renaming them
+/// would orphan saved state and break paths for no gain. This is the display
+/// name alone, kept in one place so the window title, the status strip and
+/// the copied report can never drift apart.
+pub const DISPLAY_NAME: &str = "X-CPU-Z";
+
 pub fn text_report(r: &SystemReport) -> String {
     use std::fmt::Write as _;
     let mut s = String::new();
@@ -122,7 +131,7 @@ pub fn text_report(r: &SystemReport) -> String {
         };
     }
 
-    let _ = writeln!(s, "xcpuz {}", env!("CARGO_PKG_VERSION"));
+    let _ = writeln!(s, "{DISPLAY_NAME} {}", env!("CARGO_PKG_VERSION"));
 
     section(&mut s, "Processor");
     frow!(&mut s, "Name", r.cpu.name);

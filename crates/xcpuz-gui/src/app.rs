@@ -343,7 +343,7 @@ impl App {
             // the right, and the window is narrow. The backend name moves to
             // this label's tooltip rather than competing for the same strip.
             ui.label(
-                egui::RichText::new(format!("xcpuz  ver. {}", env!("CARGO_PKG_VERSION")))
+                egui::RichText::new(format!("{}  ver. {}", xcpuz_core::DISPLAY_NAME, env!("CARGO_PKG_VERSION")))
                     .font(skin::small_font())
                     .color(skin::LABEL_TEXT),
             )
@@ -388,7 +388,7 @@ impl App {
                     .add_enabled(can_refresh, egui::Button::new("Refresh"))
                     .on_hover_text("Run a full detection pass again")
                     .on_disabled_hover_text(if self.worker_dead {
-                        "The detection thread has stopped; restart xcpuz to detect again"
+                        "The detection thread has stopped; restart X-CPU-Z to detect again"
                     } else if self.clocks_stale {
                         STALE_NOTE
                     } else {
@@ -873,16 +873,16 @@ fn mainboard_tab(d: &mut Dlg<'_>, r: &SystemReport) {
 
 const REVISION_NOTE: &str = "The board revision, in the unlabelled box CPU-Z keeps beside the \
                              model.";
-const BUS_SPECS_NOTE: &str = "xcpuz reads no bus specification for the board: nothing in the model \
+const BUS_SPECS_NOTE: &str = "X-CPU-Z reads no bus specification for the board: nothing in the model \
                               carries one, so this box is empty on every platform rather than \
                               unread on this one.";
-const PART_VENDOR_NOTE: &str = "xcpuz records the chipset, the southbridge and the LPC I/O \
+const PART_VENDOR_NOTE: &str = "X-CPU-Z records the chipset, the southbridge and the LPC I/O \
                                 controller as one string each, which is in the box to the right. \
                                 It does not split the vendor out, so this box is empty on every \
                                 platform.";
-const PART_REV_NOTE: &str = "xcpuz records one string per chipset part and no revision of its own, \
+const PART_REV_NOTE: &str = "X-CPU-Z records one string per chipset part and no revision of its own, \
                              so this box is empty on every platform.";
-const LINK_NOTE: &str = "xcpuz reads nothing about the graphics link \u{2014} not the bus, its \
+const LINK_NOTE: &str = "X-CPU-Z reads nothing about the graphics link \u{2014} not the bus, its \
                          transfer rate, nor side-band addressing. Nothing in the model carries \
                          any of them, so this group is empty on every platform. The link is also \
                          the one group here that describes neither the board nor the GPU, which \
@@ -947,18 +947,18 @@ fn memory_tab(d: &mut Dlg<'_>, r: &SystemReport) {
     d.blank(127.0, 169.0, 57.0, SECOND_TRCD_NOTE);
 }
 
-const DC_MODE_NOTE: &str = "No dual-channel mode: xcpuz records how many channels the controller \
+const DC_MODE_NOTE: &str = "No dual-channel mode: X-CPU-Z records how many channels the controller \
                             has, in the box above, and nothing about how it interleaves them.";
-const UNCORE_NOTE: &str = "xcpuz reads no uncore frequency: nothing in the model carries one, so \
+const UNCORE_NOTE: &str = "X-CPU-Z reads no uncore frequency: nothing in the model carries one, so \
                            this box is empty on every platform.";
-const FSB_RATIO_NOTE: &str = "xcpuz derives no front-side-bus to DRAM ratio. The Clocks group on \
+const FSB_RATIO_NOTE: &str = "X-CPU-Z derives no front-side-bus to DRAM ratio. The Clocks group on \
                               the CPU tab carries the bus speed one would be computed from, where \
                               the platform reports it.";
-const IDLE_TIMER_NOTE: &str = "xcpuz reads no DRAM idle timer: it is a chipset register nothing in \
+const IDLE_TIMER_NOTE: &str = "X-CPU-Z reads no DRAM idle timer: it is a chipset register nothing in \
                                the model carries.";
-const RDRAM_NOTE: &str = "An RDRAM-era figure. Nothing xcpuz reads reports it, so this box is \
+const RDRAM_NOTE: &str = "An RDRAM-era figure. Nothing X-CPU-Z reads reports it, so this box is \
                           empty on every platform.";
-const SECOND_TRCD_NOTE: &str = "The template has a second RAS#-to-CAS# row. xcpuz records one \
+const SECOND_TRCD_NOTE: &str = "The template has a second RAS#-to-CAS# row. X-CPU-Z records one \
                                 tRCD, which is in the row above; a second box showing the same \
                                 figure would imply two readings.";
 
@@ -1110,19 +1110,19 @@ const RATED_NOTE: &str = "CPU-Z writes this slot as a transfer rate with the clo
                           xcpuz records the module's rated clock alone, so the box shows the \
                           clock: doubling it to make a DDR label true would be arithmetic nobody \
                           read.";
-const DRAM_MANUF_NOTE: &str = "xcpuz records the module's manufacturer, in the box above, and not \
+const DRAM_MANUF_NOTE: &str = "X-CPU-Z records the module's manufacturer, in the box above, and not \
                                the maker of the DRAM dies on it: the SPD field for it is not \
                                decoded on any platform.";
-const SPD_EXT_NOTE: &str = "xcpuz does not decode the SPD extension block, so nothing here \
+const SPD_EXT_NOTE: &str = "X-CPU-Z does not decode the SPD extension block, so nothing here \
                             establishes whether the module carries an XMP or EXPO profile.";
-const BUFFERED_NOTE: &str = "xcpuz records whether the module is registered, in the box below. \
+const BUFFERED_NOTE: &str = "X-CPU-Z records whether the module is registered, in the box below. \
                              The separate SPD buffered flag is not decoded on any platform.";
 const ECC_NOTE: &str = "CPU-Z's Correction box. This is the module's own SPD error-correction \
                         flag; it does not say whether the memory controller has ECC enabled.";
-const PROFILE_ONE_NOTE: &str = "xcpuz decodes no SPD timing profiles. The two boxes this column \
+const PROFILE_ONE_NOTE: &str = "X-CPU-Z decodes no SPD timing profiles. The two boxes this column \
                                 does fill are the module's own rated figures, not a profile that \
                                 was read from it.";
-const OTHER_PROFILES_NOTE: &str = "xcpuz decodes no SPD timing profiles, so there is no second, \
+const OTHER_PROFILES_NOTE: &str = "X-CPU-Z decodes no SPD timing profiles, so there is no second, \
                                    third or fourth profile to show.";
 const PROFILE_FREQUENCY_NOTE: &str = "The module's rated clock, which the Max Bandwidth box above \
                                       shows as well. xcpuz decodes no SPD profile table, so this \
@@ -1236,7 +1236,7 @@ const PERF_LEVEL_NOTE: &str = "CPU-Z switches between a GPU's performance levels
                                the clocks of the one chosen. xcpuz reads no performance-level \
                                table, so there is nothing to choose between: the clocks below are \
                                the single set the backend reported.";
-const MEMORY_VENDOR_NOTE: &str = "xcpuz reads no memory vendor for a display device: nothing in \
+const MEMORY_VENDOR_NOTE: &str = "X-CPU-Z reads no memory vendor for a display device: nothing in \
                                   the model carries one, so this box is empty on every platform.";
 
 // ----------------------------------------------------------------- about
@@ -1270,7 +1270,7 @@ fn about_height(r: &SystemReport) -> f32 {
 /// system ones, the provenance legend that the value tooltips are the other
 /// half of, the report button in the tools slot, and the pass's notes.
 fn about_tab(d: &mut Dlg<'_>, r: &SystemReport, backend: &'static str, ctx: &Context) {
-    d.group(2.0, 1.0, 257.0, 45.0, "About xcpuz");
+    d.group(2.0, 1.0, 257.0, 45.0, "About X-CPU-Z");
     d.label(6.0, 10.0, 43.0, "Version");
     d.text_value(
         52.0,
@@ -1898,7 +1898,8 @@ mod tests {
             ("Intel(R) Core(TM) i9-13900K", 192.0),
             ("CPU Multi Thread \u{2026} 4121 (1.5 s)", 192.0),
             ("no second run yet \u{2014} run the benchmark again", 192.0),
-            ("xcpuz integer + FP kernel \u{b7} own scale", 192.0),
+            // The Benchmark drop-down's only entry, as bench.rs draws it.
+            ("CPU-Z noise kernel (scalar) \u{b7} CPU-Z scale", 192.0),
             ("10 threads", 75.0),
             // Mainboard, dialog 131.
             ("Apple Inc.", 197.0),          // Manufacturer
@@ -1935,7 +1936,7 @@ mod tests {
             ("0.1.0", 86.0),
             ("macos", 86.0),
             ("Darwin 27.2.0", 191.0),
-            ("looked up in xcpuz's own table from a hardware identifier", 205.0),
+            ("looked up in X-CPU-Z's own table from a hardware identifier", 205.0),
             ("read from the hardware itself (CPUID, MIDR_EL1, an MSR)", 205.0),
             ("from a firmware table (SMBIOS/DMI, ACPI, device tree)", 205.0),
             ("measured by timing, so it varies between refreshes", 205.0),
@@ -2288,7 +2289,7 @@ mod tests {
         let _ = ctx.run(Default::default(), |ctx| {
             let small = |t: &str| skin::text_px(ctx, t, skin::small_font());
             let button = |t: &str| skin::text_px(ctx, t, skin::body_font()) + 2.0 * 5.0;
-            let version = small(&format!("xcpuz  ver. {}", env!("CARGO_PKG_VERSION")));
+            let version = small(&format!("{}  ver. {}", xcpuz_core::DISPLAY_NAME, env!("CARGO_PKG_VERSION")));
             for second in [skin::TOOLTIP_HINT, "detection stopped", "clocks stale"] {
                 let used = version + small(second) + button("Refresh") + button("Copy Report")
                     + 3.0 * 4.0;

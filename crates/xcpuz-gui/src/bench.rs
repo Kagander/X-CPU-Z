@@ -256,7 +256,7 @@ const REFERENCE_HELP: &str = "CPU-Z compares against a database of submitted res
                               names the machine it was measured on when that is not this machine, \
                               and the build when that is not this build.";
 
-const OTHER_BUILD_HELP: &str = "This reference was measured by another build of xcpuz. A score \
+const OTHER_BUILD_HELP: &str = "This reference was measured by another build of X-CPU-Z. A score \
                                 depends on how the kernel was compiled, so the two \
                                 numbers are not on one scale and no percentage between them is \
                                 shown. Run the benchmark again to get a reference this build \
@@ -662,7 +662,7 @@ impl Bench {
 
     /// The session's runs as text, for the clipboard.
     fn as_text(&self) -> String {
-        let mut s = String::from("xcpuz benchmark\n");
+        let mut s = format!("{} benchmark\n", xcpuz_core::DISPLAY_NAME);
         s.push_str(SCALE_NOTE);
         s.push('\n');
         for (i, r) in self.results.iter().enumerate() {
@@ -857,7 +857,7 @@ impl Bench {
                     192.0,
                     &line,
                     &format!(
-                        "{line}\n\nMeasured here by xcpuz on {} threads.\n{SCALE_NOTE}",
+                        "{line}\n\nMeasured here by X-CPU-Z on {} threads.\n{SCALE_NOTE}",
                         r.threads
                     ),
                 );

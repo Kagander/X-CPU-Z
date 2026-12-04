@@ -49,7 +49,7 @@ fn window_icon() -> Option<egui::IconData> {
 
 fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("xcpuz")
+        .with_title(xcpuz_core::DISPLAY_NAME)
         .with_inner_size(WINDOW_SIZE)
         .with_min_inner_size(WINDOW_MIN)
         .with_resizable(true);
@@ -63,6 +63,9 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
+        // An identifier, not a display name: eframe uses it for the
+        // persistence directory and for the X11/Wayland application id, so
+        // renaming it would orphan saved state and break .desktop matching.
         "xcpuz",
         options,
         Box::new(|cc| Ok(Box::new(app::App::new(cc)))),

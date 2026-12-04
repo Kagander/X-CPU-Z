@@ -480,7 +480,7 @@ pub fn source_help(s: Source) -> &'static str {
         Source::OperatingSystem => "reported by the operating system",
         Source::Firmware => "from a firmware table (SMBIOS/DMI, ACPI, device tree)",
         Source::Measured => "measured by timing, so it varies between refreshes",
-        Source::Table => "looked up in xcpuz's own table from a hardware identifier",
+        Source::Table => "looked up in X-CPU-Z's own table from a hardware identifier",
     }
 }
 

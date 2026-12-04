@@ -1,4 +1,4 @@
-# xcpuz
+# X-CPU-Z
 
 A cross-platform CPU-Z: native CPU, cache, mainboard, memory and GPU detection
 for macOS, Linux and Windows, on x86-64 and arm64, with a native GUI laid out
@@ -81,24 +81,38 @@ The Bench tab has CPU-Z's shape — a single-thread score, a multi-thread score,
 the ratio between them, and a separate stress mode — because that decomposition
 is genuinely useful: the ratio tells you what the extra cores are actually
 worth on this machine, which one number never does. On this M5 it comes out at
-**7.0x across 10 cores, 70% of linear**, which is what a 4+6 performance and
+**6.0x across 10 cores, 60% of linear**, which is what a 4+6 performance and
 efficiency split should look like.
 
-**The scores are xcpuz's own scale and are not comparable with CPU-Z's.**
-CPU-Z's workload and its reference database are proprietary; nothing here is
-derived from them. A number that looked comparable but was not would be worse
-than one that plainly is not.
+The kernel is a port of CPU-Z's own benchmark workload: a 1024x1024 simplex
+noise field, rendered a tile-row at a time. It was recovered from the shipped
+binary and checked against it rather than reimplemented from a description —
+the simplex stage reproduces CPU-Z's output bit for bit, and the composite
+fields agree to within one ULP. Scoring uses CPU-Z's formula, pixels per
+millisecond over ten, and the bars are drawn against the same fixed full scale
+its own bars use, so a score here means what a score there means.
 
-The kernel is four independent integer chains and four independent
-floating-point chains, so the loop is throughput-bound rather than
-latency-bound and a wide core can show its width. Every chain feeds the next
-iteration and the result is returned, so none of it can be optimised away —
-there is a test that asserts exactly that, by checking two seeds still produce
-different output.
+**What that does and does not buy you.** The scores compare on the same basis
+Cinebench and Geekbench results compare: the same algorithm, compiled natively
+for each platform. They are not the same measurement CPU-Z makes, because
+CPU-Z's number is the throughput of its compiled x86-64 binary, and an arm64
+machine cannot run that binary. The difference between the two is code
+generation, which is real and unquantified here. Compare against CPU-Z's
+non-AVX benchmark only: this is a port of the scalar implementation, and
+CPU-Z also ships AVX2 and AVX-512 versions that score differently.
+
+Workers run at raised priority, and are pinned one per core where the platform
+allows it — `sched_setaffinity` on Linux, `SetThreadAffinityMask` on Windows.
+Apple Silicon has no thread affinity API at all; `thread_policy_set` refuses
+with `KERN_NOT_SUPPORTED`, so there the single-thread phase shows as one
+thread migrating across performance cores rather than one core pegged. The
+measurement is unaffected; only the per-core display differs.
 
 There is no reference database. Comparison is against runs you have actually
-performed, kept for the session; inventing reference scores for hardware nobody
-measured would be fabricating data.
+performed, kept across sessions and tagged with the kernel that produced them,
+so a run made by a different kernel is refused rather than silently compared.
+Inventing reference scores for hardware nobody measured would be fabricating
+data.
 
 ```
 cargo run --release -p xcpuz-core --example bench
@@ -188,9 +202,10 @@ cargo test
 cargo run --release -p xcpuz-gui
 ```
 
-On macOS, `dist/bundle-macos.sh` wraps the binary in a `.app` so it gets a Dock
-name and a bundle identifier; a bare Mach-O draws a window but stays a faceless
-process.
+On macOS, `dist/bundle-macos.sh` wraps the binary in `dist/X-CPU-Z.app` so it
+gets a Dock name, an icon and a bundle identifier; a bare Mach-O draws a window
+but stays a faceless process. The crate, the binary and the bundle identifier
+stay `xcpuz`: those are identifiers, and only the name a person reads changed.
 
 A text report, which is also what the GUI's "Copy report" button produces:
 
@@ -207,7 +222,7 @@ cargo check -p xcpuz-core --target aarch64-pc-windows-msvc
 
 ## Testing
 
-244 tests run on any host: 157 in the core and 86 in the GUI, plus a doc test.
+260 tests run on any host: 167 in the core and 92 in the GUI, plus a doc test.
 
 The platform parsers live in `parse/`, outside `backend/`, and are compiled
 unconditionally. A parser inside `#[cfg(target_os = ...)]` can only be built for

@@ -7,7 +7,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 cargo build --release -p xcpuz-gui
-APP="dist/xcpuz.app"
+# The bundle directory is what Finder and the Dock show, so it carries
+# the display name. Everything inside it - the executable, the icon file,
+# the identifier - keeps the short name, which is why the paths below do
+# not match the directory.
+APP="dist/X-CPU-Z.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/xcpuz "$APP/Contents/MacOS/xcpuz"
 # Committed rather than rendered here: building the app should not need a
@@ -18,8 +22,12 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key>               <string>xcpuz</string>
-  <key>CFBundleDisplayName</key>        <string>xcpuz</string>
+  <!-- Display name and identifier are deliberately different: the Dock and
+       the menu bar read the first two, while the identifier, the executable
+       and the on-disk paths stay xcpuz so saved state and signing survive a
+       rename. Keep these in step with xcpuz_core::DISPLAY_NAME. -->
+  <key>CFBundleName</key>               <string>X-CPU-Z</string>
+  <key>CFBundleDisplayName</key>        <string>X-CPU-Z</string>
   <key>CFBundleIdentifier</key>         <string>dev.xcpuz.app</string>
   <key>CFBundleExecutable</key>         <string>xcpuz</string>
   <key>CFBundleIconFile</key>           <string>xcpuz.icns</string>
