@@ -261,8 +261,12 @@ pub fn running_line(p: &Progress) -> String {
 }
 
 /// How the Benchmark selector names one of CPU-Z's benchmark versions.
+///
+/// The version alone, spelled as CPU-Z spells it in its own selector. Naming
+/// the kernel beside it said nothing a reader could act on - every entry is
+/// the same kernel - and made the one thing that does vary harder to see.
 pub fn workload_label(kernel: Version) -> String {
-    format!("CPU-Z noise kernel \u{b7} {}", kernel.label())
+    kernel.label().to_string()
 }
 
 /// What picking a different benchmark version does.
@@ -423,9 +427,12 @@ impl Default for Bench {
             rx: None,
             stop: Arc::new(AtomicBool::new(false)),
             running: None,
-            // CPU-Z's own default selection, and the one every run kept by an
-            // earlier build of this program was measured with.
-            kernel: Version::V19,
+            // CPU-Z's own default selection, so a fresh run here and a fresh
+            // run there measure the same thing without anyone changing a
+            // setting. Runs kept by earlier builds of this program were
+            // version 19, and are labelled as such rather than compared
+            // against this.
+            kernel: Version::V17,
             live: None,
             provisional_single: None,
             results: Vec::new(),
@@ -1063,6 +1070,10 @@ impl Bench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The benchmark a default `Bench` is on. Fixtures use it so a stored run
+    /// is on the tab's scale unless a test is deliberately mixing versions.
+    const KERNEL: Version = Version::V17;
     use std::time::Duration;
 
     fn result(single: f64, multi: f64, threads: usize) -> BenchResult {
@@ -1084,7 +1095,7 @@ mod tests {
 
     /// A run kept from an earlier session of this build, on `m`.
     fn saved(single: f64, multi: f64, m: &Machine) -> SavedRun {
-        SavedRun::measured_here(m.clone(), result(single, multi, 10), Version::V19)
+        SavedRun::measured_here(m.clone(), result(single, multi, 10), KERNEL)
     }
 
     #[test]
@@ -1103,7 +1114,7 @@ mod tests {
     }
 
     fn frac(score: f64) -> f32 {
-        bar_fraction(Version::V19, score)
+        bar_fraction(KERNEL, score)
     }
 
     #[test]
@@ -1160,6 +1171,23 @@ mod tests {
     }
 
     #[test]
+    fn the_tab_opens_on_the_benchmark_cpuz_opens_on() {
+        // CPU-Z's own selector defaults to version 17, and its ARM64 builds
+        // offer nothing else. Opening on the same one means a fresh run here
+        // and a fresh run there measure the same workload without anyone
+        // changing a setting first.
+        let b = Bench::default();
+        assert_eq!(b.kernel, Version::V17);
+
+        // The entry reads as the version alone, as CPU-Z writes it.
+        assert_eq!(workload_label(Version::V17), "Version 17.01.64");
+        assert_eq!(workload_label(Version::V19), "Version 19.01.64");
+
+        // Both are offered, version 17 first, as CPU-Z lists them.
+        assert_eq!(Version::ALL, &[Version::V17, Version::V19]);
+    }
+
+    #[test]
     fn a_stress_run_is_never_kept_as_a_result() {
         // `stress` reports a score throughout, which makes it look like a
         // measurement; nothing may store it. The worker only ever sends
@@ -1186,7 +1214,7 @@ mod tests {
         // says how fast the machine is, not merely which of two runs was
         // quicker. Scaling the pair against each other made the larger always
         // fill completely, so two near-identical runs both sat at 100%.
-        let (a, b) = bar_pair(Version::V19, Some(400.0), Some(800.0));
+        let (a, b) = bar_pair(KERNEL, Some(400.0), Some(800.0));
         assert_eq!((a, b), (Some(frac(400.0)), Some(frac(800.0))));
         assert!(
             a.unwrap() < 0.1 && b.unwrap() < 0.1,
@@ -1199,42 +1227,42 @@ mod tests {
     #[test]
     fn a_score_with_nothing_to_compare_against_keeps_its_own_length() {
         assert_eq!(
-            bar_pair(Version::V19, Some(812.0), None),
+            bar_pair(KERNEL, Some(812.0), None),
             (Some(frac(812.0)), None)
         );
     }
 
     #[test]
     fn a_score_past_the_full_scale_is_clamped_rather_than_overflowing() {
-        let over = Version::V19.bar_full_scale() * 1.5;
-        assert_eq!(bar_pair(Version::V19, Some(over), None), (Some(1.0), None));
+        let over = KERNEL.bar_full_scale() * 1.5;
+        assert_eq!(bar_pair(KERNEL, Some(over), None), (Some(1.0), None));
     }
 
     #[test]
     fn a_bar_with_no_score_has_no_length_rather_than_a_zero_one() {
         // `None` is "nothing measured", which must not render as a zero score.
-        assert_eq!(bar_pair(Version::V19, None, None), (None, None));
+        assert_eq!(bar_pair(KERNEL, None, None), (None, None));
         assert_eq!(
-            bar_pair(Version::V19, None, Some(500.0)),
+            bar_pair(KERNEL, None, Some(500.0)),
             (None, Some(frac(500.0)))
         );
         // A measured zero is a different thing and does get a bar.
-        assert_eq!(bar_pair(Version::V19, Some(0.0), None), (Some(0.0), None));
+        assert_eq!(bar_pair(KERNEL, Some(0.0), None), (Some(0.0), None));
     }
 
     #[test]
     fn the_reference_defaults_to_the_run_before_the_newest() {
         let none: &[SavedRun] = &[];
         let m = machine();
-        assert_eq!(resolve_pick(0, none, &m, Version::V19, None), None);
+        assert_eq!(resolve_pick(0, none, &m, KERNEL, None), None);
         // One run has nothing to compare against.
-        assert_eq!(resolve_pick(1, none, &m, Version::V19, None), None);
+        assert_eq!(resolve_pick(1, none, &m, KERNEL, None), None);
         assert_eq!(
-            resolve_pick(2, none, &m, Version::V19, None),
+            resolve_pick(2, none, &m, KERNEL, None),
             Some(Pick::Session(0))
         );
         assert_eq!(
-            resolve_pick(5, none, &m, Version::V19, None),
+            resolve_pick(5, none, &m, KERNEL, None),
             Some(Pick::Session(3))
         );
     }
@@ -1244,17 +1272,17 @@ mod tests {
         let none: &[SavedRun] = &[];
         let m = machine();
         assert_eq!(
-            resolve_pick(5, none, &m, Version::V19, Some(Pick::Session(1))),
+            resolve_pick(5, none, &m, KERNEL, Some(Pick::Session(1))),
             Some(Pick::Session(1))
         );
         // Pinning the newest would compare a run with itself.
         assert_eq!(
-            resolve_pick(5, none, &m, Version::V19, Some(Pick::Session(4))),
+            resolve_pick(5, none, &m, KERNEL, Some(Pick::Session(4))),
             Some(Pick::Session(3))
         );
         // A pick that a later run has invalidated falls back rather than panics.
         assert_eq!(
-            resolve_pick(2, none, &m, Version::V19, Some(Pick::Session(9))),
+            resolve_pick(2, none, &m, KERNEL, Some(Pick::Session(9))),
             Some(Pick::Session(0))
         );
     }
@@ -1271,18 +1299,18 @@ mod tests {
                     threads: Some(10),
                 },
                 result(600.0, 3000.0, 10),
-                Version::V19,
+                KERNEL,
             ),
         ];
         // The first run of the session has nothing of its own to compare with,
         // so the newest kept run measured here stands in.
         assert_eq!(
-            resolve_pick(1, &stored, &m, Version::V19, None),
+            resolve_pick(1, &stored, &m, KERNEL, None),
             Some(Pick::Stored(0))
         );
         // Once there are two session runs, they are what "again" means.
         assert_eq!(
-            resolve_pick(2, &stored, &m, Version::V19, None),
+            resolve_pick(2, &stored, &m, KERNEL, None),
             Some(Pick::Session(0))
         );
         // And before anything has been run at all, which is what the tab looks
@@ -1290,7 +1318,7 @@ mod tests {
         // processor's own bar says it has not run. Nothing is compared, because
         // there is nothing yet to compare.
         assert_eq!(
-            resolve_pick(0, &stored, &m, Version::V19, None),
+            resolve_pick(0, &stored, &m, KERNEL, None),
             Some(Pick::Stored(0))
         );
     }
@@ -1304,7 +1332,7 @@ mod tests {
                 threads: Some(10),
             },
             result(600.0, 3000.0, 10),
-            Version::V19,
+            KERNEL,
         );
         let older = SavedRun {
             version: "0.0.9".to_string(),
@@ -1312,15 +1340,15 @@ mod tests {
         };
         let stored = vec![elsewhere, older];
         // Neither is comparable, so neither is chosen for anybody.
-        assert_eq!(resolve_pick(1, &stored, &m, Version::V19, None), None);
+        assert_eq!(resolve_pick(1, &stored, &m, KERNEL, None), None);
         // Both are there to be chosen.
         assert_eq!(
-            resolve_pick(1, &stored, &m, Version::V19, Some(Pick::Stored(1))),
+            resolve_pick(1, &stored, &m, KERNEL, Some(Pick::Stored(1))),
             Some(Pick::Stored(1))
         );
         // A pin past the end of the list falls back rather than panicking.
         assert_eq!(
-            resolve_pick(1, &stored, &m, Version::V19, Some(Pick::Stored(7))),
+            resolve_pick(1, &stored, &m, KERNEL, Some(Pick::Stored(7))),
             None
         );
     }
@@ -1349,11 +1377,11 @@ mod tests {
         // This machine, this build: nothing to qualify, so it reads like a run
         // of this session with "Saved" where the run number would be.
         assert_eq!(
-            stored_label(&saved(812.0, 4120.0, &here), &here, Version::V19),
+            stored_label(&saved(812.0, 4120.0, &here), &here, KERNEL),
             "Saved \u{b7} 10 threads \u{b7} 812 / 4120"
         );
         assert_eq!(
-            stored_caveat(&saved(812.0, 4120.0, &here), &here, Version::V19),
+            stored_caveat(&saved(812.0, 4120.0, &here), &here, KERNEL),
             None
         );
 
@@ -1365,11 +1393,11 @@ mod tests {
         };
         let other = saved(600.0, 3000.0, &elsewhere);
         assert_eq!(
-            stored_label(&other, &here, Version::V19),
+            stored_label(&other, &here, KERNEL),
             "Apple M4 \u{b7} 10 threads \u{b7} 600 / 3000"
         );
         assert_eq!(
-            stored_caveat(&other, &here, Version::V19),
+            stored_caveat(&other, &here, KERNEL),
             Some("Apple M4".to_string())
         );
 
@@ -1380,11 +1408,11 @@ mod tests {
             ..saved(812.0, 4120.0, &here)
         };
         assert_eq!(
-            stored_label(&older, &here, Version::V19),
+            stored_label(&older, &here, KERNEL),
             "Saved \u{b7} ver 0.0.9 \u{b7} 10 threads \u{b7} 812 / 4120"
         );
         assert_eq!(
-            stored_caveat(&older, &here, Version::V19),
+            stored_caveat(&older, &here, KERNEL),
             Some("ver 0.0.9".to_string())
         );
 
@@ -1394,7 +1422,7 @@ mod tests {
             ..saved(600.0, 3000.0, &Machine::default())
         };
         assert_eq!(
-            stored_caveat(&foreign, &here, Version::V19),
+            stored_caveat(&foreign, &here, KERNEL),
             Some("unidentified machine \u{b7} ver 0.0.9".to_string())
         );
     }
@@ -1508,8 +1536,8 @@ mod tests {
         let next = History::at(path.clone());
         assert_eq!(next.stored().len(), 1);
         let kept = &next.stored()[0];
-        assert!(kept.is_comparable(&here, Version::V19));
-        assert_eq!(stored_caveat(kept, &here, Version::V19), None);
+        assert!(kept.is_comparable(&here, KERNEL));
+        assert_eq!(stored_caveat(kept, &here, KERNEL), None);
         assert!((kept.result.single - 812.0).abs() < 0.001);
 
         // And it is the reference for the first run of that next session.

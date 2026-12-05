@@ -6,8 +6,8 @@ use xcpuz_core::bench;
 fn main() {
     // Pick the benchmark version the way the Bench tab's selector does.
     let kernel = match std::env::args().nth(1).as_deref() {
-        Some("17") => bench::Version::V17,
-        Some("19") | None => bench::Version::V19,
+        Some("17") | None => bench::Version::V17,
+        Some("19") => bench::Version::V19,
         Some(other) => {
             eprintln!("unknown benchmark version {other:?}; try 17 or 19");
             std::process::exit(2);
