@@ -20,6 +20,7 @@ pub mod bench;
 pub mod clockmeas;
 pub mod model;
 pub mod noise;
+pub mod noise_v17;
 pub mod parse;
 pub mod uarch;
 pub mod x86;

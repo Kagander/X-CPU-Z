@@ -4,7 +4,15 @@ use std::sync::Arc;
 use xcpuz_core::bench;
 
 fn main() {
-    let kernel = bench::Version::V19;
+    // Pick the benchmark version the way the Bench tab's selector does.
+    let kernel = match std::env::args().nth(1).as_deref() {
+        Some("17") => bench::Version::V17,
+        Some("19") | None => bench::Version::V19,
+        Some(other) => {
+            eprintln!("unknown benchmark version {other:?}; try 17 or 19");
+            std::process::exit(2);
+        }
+    };
     let threads = bench::default_threads();
     let stop = Arc::new(AtomicBool::new(false));
     // The duration the GUI uses, so the example measures what the app does.

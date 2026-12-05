@@ -238,16 +238,11 @@ pub fn pinning_supported() -> bool {
 /// than re-rendering one band of it.
 #[inline(never)]
 fn render_unit(kernel: Version, row: u64) -> u64 {
+    let y0 = ((row % 8) as i32) * crate::noise::TILE_H;
+    let (w, h) = (crate::noise::FRAME_W, crate::noise::TILE_H);
     match kernel {
-        Version::V19 => {
-            let y0 = ((row % 8) as i32) * crate::noise::TILE_H;
-            crate::noise::render_tile(0, y0, crate::noise::FRAME_W, crate::noise::TILE_H)
-        }
-        // Not reachable: `Version::ALL` is what the selector offers, and it
-        // does not list version 17 until its kernel is ported. Running version
-        // 19's kernel here instead would report a version 17 score that was
-        // never measured, which is the one thing this program must not do.
-        Version::V17 => unimplemented!("version 17's kernel is not ported yet"),
+        Version::V19 => crate::noise::render_tile(0, y0, w, h),
+        Version::V17 => crate::noise_v17::render_tile(0, y0, w, h),
     }
 }
 

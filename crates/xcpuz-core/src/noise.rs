@@ -374,7 +374,7 @@ pub enum Version {
 
 impl Version {
     /// The versions this port implements, in the order CPU-Z lists them.
-    pub const ALL: &'static [Version] = &[Version::V19];
+    pub const ALL: &'static [Version] = &[Version::V17, Version::V19];
 
     /// What CPU-Z's own selector calls it.
     ///
