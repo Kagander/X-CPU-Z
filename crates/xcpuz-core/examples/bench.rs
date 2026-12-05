@@ -4,13 +4,18 @@ use std::sync::Arc;
 use xcpuz_core::bench;
 
 fn main() {
+    let kernel = bench::Version::V19;
     let threads = bench::default_threads();
     let stop = Arc::new(AtomicBool::new(false));
     // The duration the GUI uses, so the example measures what the app does.
     let d = bench::PHASE;
-    println!("running on {threads} threads, {:?} per phase\n", d);
+    println!(
+        "{} \u{2014} {threads} threads, {:?} per phase\n",
+        kernel.label(),
+        d
+    );
     let mut last: Option<bench::Phase> = None;
-    let r = bench::run(threads, d, &stop, &mut |p| {
+    let r = bench::run(kernel, threads, d, &stop, &mut |p| {
         if last != Some(p.phase) {
             println!("  {}", p.phase.label());
             last = Some(p.phase);

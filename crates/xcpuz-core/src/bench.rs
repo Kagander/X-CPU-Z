@@ -32,10 +32,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// CPU-Z divides work units per millisecond by ten to get a score. The divisor
-/// is theirs, not a choice made here.
-pub const SCALE: f64 = 10.0;
-
 /// Which CPU-Z benchmark a run measures.
 ///
 /// A score only means something next to another score of the same workload, so
@@ -241,9 +237,18 @@ pub fn pinning_supported() -> bool {
 /// cycles through the rows so a long run keeps covering the whole frame rather
 /// than re-rendering one band of it.
 #[inline(never)]
-fn render_unit(row: u64) -> u64 {
-    let y0 = ((row % 8) as i32) * crate::noise::TILE_H;
-    crate::noise::render_tile(0, y0, crate::noise::FRAME_W, crate::noise::TILE_H)
+fn render_unit(kernel: Version, row: u64) -> u64 {
+    match kernel {
+        Version::V19 => {
+            let y0 = ((row % 8) as i32) * crate::noise::TILE_H;
+            crate::noise::render_tile(0, y0, crate::noise::FRAME_W, crate::noise::TILE_H)
+        }
+        // Not reachable: `Version::ALL` is what the selector offers, and it
+        // does not list version 17 until its kernel is ported. Running version
+        // 19's kernel here instead would report a version 17 score that was
+        // never measured, which is the one thing this program must not do.
+        Version::V17 => unimplemented!("version 17's kernel is not ported yet"),
+    }
 }
 
 /// Tiles between clock checks. One tile is already milliseconds of work, so a
@@ -255,7 +260,13 @@ const BATCH: u64 = 1;
 /// Each batch is published to `total` as it completes rather than once at the
 /// end, so a caller watching progress sees a score build up instead of zero
 /// until the thread exits.
-fn run_for(duration: Duration, seed: u64, stop: &Stop, total: &AtomicU64) -> Duration {
+fn run_for(
+    kernel: Version,
+    duration: Duration,
+    seed: u64,
+    stop: &Stop,
+    total: &AtomicU64,
+) -> Duration {
     let start = Instant::now();
     let mut done = 0u64;
     let mut sink = 0u64;
@@ -263,7 +274,7 @@ fn run_for(duration: Duration, seed: u64, stop: &Stop, total: &AtomicU64) -> Dur
         if stop.is_set() {
             break;
         }
-        let pixels = render_unit(seed.wrapping_add(done));
+        let pixels = render_unit(kernel, seed.wrapping_add(done));
         sink ^= pixels;
         done += BATCH;
         total.fetch_add(pixels, Ordering::Relaxed);
@@ -276,8 +287,14 @@ fn run_for(duration: Duration, seed: u64, stop: &Stop, total: &AtomicU64) -> Dur
 }
 
 /// CPU-Z's score: work units per millisecond, over ten.
-fn score_of(work: u64, elapsed: Duration) -> f64 {
-    crate::noise::score(work, elapsed.as_secs_f64() * 1000.0)
+fn score_of(kernel: Version, phase: Phase, work: u64, elapsed: Duration) -> f64 {
+    let ms = elapsed.as_secs_f64() * 1000.0;
+    match phase {
+        // A stress run loads every thread, so it is scored as a multi-thread
+        // phase; that is also what CPU-Z does with its own stress mode.
+        Phase::Multi | Phase::Stress => crate::noise::score_multi(kernel, work, ms),
+        Phase::Single => crate::noise::score_single(kernel, work, ms),
+    }
 }
 
 /// How many threads a multi-thread run should use by default.
@@ -293,6 +310,7 @@ pub fn default_threads() -> usize {
 /// `on_progress`; returning `false` from it cancels, and the partial score for
 /// the elapsed time is returned.
 pub fn run_phase(
+    kernel: Version,
     phase: Phase,
     threads: usize,
     duration: Duration,
@@ -319,7 +337,7 @@ pub fn run_phase(
                     caller: stop,
                     phase: local_stop,
                 };
-                run_for(duration, 0x1234_5678 ^ (i as u64), &stop, &total);
+                run_for(kernel, duration, 0x1234_5678 ^ (i as u64), &stop, &total);
             })
         })
         .collect();
@@ -329,6 +347,8 @@ pub fn run_phase(
         let elapsed = start.elapsed();
         let fraction = (elapsed.as_secs_f32() / duration.as_secs_f32()).min(1.0);
         let so_far = score_of(
+            kernel,
+            phase,
             total.load(Ordering::Relaxed),
             elapsed.max(Duration::from_millis(1)),
         );
@@ -351,7 +371,7 @@ pub fn run_phase(
     let iterations = total.load(Ordering::Relaxed);
     // Per-thread rate times thread count is the throughput; dividing the total
     // by wall time already does that, because every thread ran the same span.
-    score_of(iterations, elapsed)
+    score_of(kernel, phase, iterations, elapsed)
 }
 
 /// The caller's cancel flag and this phase's own, as one condition.
@@ -372,16 +392,17 @@ impl Stop {
 
 /// Run both scored phases.
 pub fn run(
+    kernel: Version,
     threads: usize,
     duration: Duration,
     stop: &Arc<AtomicBool>,
     on_progress: &mut dyn FnMut(Progress) -> bool,
 ) -> BenchResult {
-    let single = run_phase(Phase::Single, 1, duration, stop, on_progress);
+    let single = run_phase(kernel, Phase::Single, 1, duration, stop, on_progress);
     let multi = if stop.load(Ordering::Relaxed) {
         0.0
     } else {
-        run_phase(Phase::Multi, threads, duration, stop, on_progress)
+        run_phase(kernel, Phase::Multi, threads, duration, stop, on_progress)
     };
     BenchResult {
         single,
@@ -405,6 +426,7 @@ pub fn run(
 /// held at full load rather than one measured for a fixed span from rest. A
 /// part that throttles will show it as a figure that climbs and then sags.
 pub fn stress(
+    kernel: Version,
     threads: usize,
     stop: &Arc<AtomicBool>,
     on_progress: &mut dyn FnMut(Progress) -> bool,
@@ -431,7 +453,13 @@ pub fn stress(
                 // The same worker loop the scored phases use, given a duration
                 // it cannot reach. Counting the work was the only thing this
                 // run was missing.
-                run_for(Duration::MAX, 0x1234_5678 ^ (i as u64), &stop, &total);
+                run_for(
+                    kernel,
+                    Duration::MAX,
+                    0x1234_5678 ^ (i as u64),
+                    &stop,
+                    &total,
+                );
             })
         })
         .collect();
@@ -441,6 +469,8 @@ pub fn stress(
         // There is no completion to report, so this sweeps rather than fills.
         let fraction = (elapsed.as_secs_f32() % 2.0) / 2.0;
         let score = score_of(
+            kernel,
+            Phase::Stress,
             total.load(Ordering::Relaxed),
             elapsed.max(Duration::from_millis(1)),
         );
@@ -500,24 +530,40 @@ mod tests {
     #[test]
     fn a_work_unit_is_a_full_width_tile() {
         let expect = (crate::noise::FRAME_W as u64) * (crate::noise::TILE_H as u64);
-        assert_eq!(render_unit(0), expect);
-        assert_eq!(render_unit(7), expect);
+        assert_eq!(render_unit(Version::V19, 0), expect);
+        assert_eq!(render_unit(Version::V19, 7), expect);
     }
 
     #[test]
     fn work_units_cycle_through_the_frame() {
         // Row 8 is row 0 again: a long run keeps covering the whole frame
         // rather than re-rendering one band of it.
-        assert_eq!(render_unit(0), render_unit(8));
+        assert_eq!(render_unit(Version::V19, 0), render_unit(Version::V19, 8));
     }
 
     #[test]
     fn the_score_is_cpuz_formula() {
         // 8 tiles of the frame is one frame; at one frame per 100 ms that is
         // 1024*1024 pixels / 100 ms / 10.
+        //
+        // The tolerance is a float's worth, not a rounding allowance: CPU-Z
+        // computes and stores this as an f32 and prints it to one decimal, so
+        // the port does the arithmetic in f32 too. Asking for f64 agreement
+        // would be asking the port to differ from the thing it reproduces.
         let frame = 1024u64 * 1024;
         let want = (frame as f64 / 100.0) / 10.0;
-        assert!((score_of(frame, Duration::from_millis(100)) - want).abs() < 1e-9);
+        let got = score_of(
+            Version::V19,
+            Phase::Single,
+            frame,
+            Duration::from_millis(100),
+        );
+        assert!(
+            (got - want).abs() < want * f32::EPSILON as f64,
+            "{got} is not {want} to f32 precision"
+        );
+        // And what the user sees is identical, which is the claim that matters.
+        assert_eq!(format!("{got:.1}"), format!("{want:.1}"));
     }
 
     #[test]
@@ -525,6 +571,7 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let mut seen = 0;
         let score = run_phase(
+            Version::V19,
             Phase::Single,
             1,
             Duration::from_millis(400),
@@ -551,12 +598,19 @@ mod tests {
         // test quick.
         let stop = Arc::new(AtomicBool::new(false));
         let mut nonzero = 0;
-        let _ = run_phase(Phase::Single, 1, Duration::from_secs(30), &stop, &mut |p| {
-            if p.score > 0.0 {
-                nonzero += 1;
-            }
-            nonzero == 0
-        });
+        let _ = run_phase(
+            Version::V19,
+            Phase::Single,
+            1,
+            Duration::from_secs(30),
+            &stop,
+            &mut |p| {
+                if p.score > 0.0 {
+                    nonzero += 1;
+                }
+                nonzero == 0
+            },
+        );
         assert!(nonzero > 0, "no progress callback carried a running score");
     }
 
@@ -566,6 +620,7 @@ mod tests {
         let start = Instant::now();
         // Ask for ten seconds but refuse at the first progress callback.
         let _ = run_phase(
+            Version::V19,
             Phase::Single,
             1,
             Duration::from_secs(10),
@@ -589,8 +644,15 @@ mod tests {
         }
         let stop = Arc::new(AtomicBool::new(false));
         let d = Duration::from_millis(250);
-        let one = run_phase(Phase::Single, 1, d, &stop, &mut |_| true);
-        let many = run_phase(Phase::Multi, default_threads(), d, &stop, &mut |_| true);
+        let one = run_phase(Version::V19, Phase::Single, 1, d, &stop, &mut |_| true);
+        let many = run_phase(
+            Version::V19,
+            Phase::Multi,
+            default_threads(),
+            d,
+            &stop,
+            &mut |_| true,
+        );
         assert!(
             many > one * 1.2,
             "multi ({many:.1}) should beat single ({one:.1}) by more than noise"
@@ -620,7 +682,7 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let start = Instant::now();
         let mut ticks = 0;
-        stress(2, &stop, &mut |_p| {
+        stress(Version::V19, 2, &stop, &mut |_p| {
             ticks += 1;
             ticks < 3
         });
@@ -638,7 +700,7 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let start = Instant::now();
         let mut seen = 0.0;
-        stress(2, &stop, &mut |p| {
+        stress(Version::V19, 2, &stop, &mut |p| {
             assert_eq!(p.phase, Phase::Stress);
             seen = p.score;
             seen == 0.0

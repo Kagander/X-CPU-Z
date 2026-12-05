@@ -285,23 +285,67 @@ pub const FRAME_W: i32 = 1024;
 pub const FRAME_H: i32 = 1024;
 pub const TILE_H: i32 = FRAME_H / 8;
 
-/// CPU-Z's score: work units per millisecond, divided by ten.
-pub fn score(pixels: u64, elapsed_ms: f64) -> f64 {
-    if elapsed_ms <= 0.0 {
+/// CPU-Z's score for a single-thread phase: pixels per millisecond.
+///
+/// Version 19 then divides by ten. Version 17 does not divide at all, which is
+/// a factor of ten between the two versions' displayed numbers and nothing to
+/// do with how fast the machine is.
+///
+/// The elapsed time is truncated to whole milliseconds before the divide, as
+/// CPU-Z does: it forms `elapsed_ticks * 1000 / frequency` in integers. At ten
+/// seconds that is worth well under a tenth of a point, but it is free to get
+/// right and the displayed value is only one decimal wide.
+///
+/// Addresses: version 19 at 0x14031c0f5..0x14031c11d, version 17 at
+/// 0x14031d1cd..0x14031d1fc.
+pub fn score_single(kernel: Version, pixels: u64, elapsed_ms: f64) -> f64 {
+    let ms = elapsed_ms.trunc();
+    if ms <= 0.0 {
         return 0.0;
     }
-    (pixels as f64 / elapsed_ms) / 10.0
+    let rate = (pixels as f32) / (ms as f32);
+    match kernel {
+        Version::V17 => rate as f64,
+        Version::V19 => (rate / 10.0) as f64,
+    }
+}
+
+/// CPU-Z's score for a multi-thread phase.
+///
+/// Version 19 truncates the whole rate to an integer and then divides by ten,
+/// where its single-thread phase truncates the milliseconds instead and divides
+/// afterwards. The two phases genuinely are not computed the same way. Version
+/// 17 uses the single-thread form for both phases and never divides by ten.
+///
+/// Addresses: version 19 at 0x14031c571..0x14031c59e, version 17 at
+/// 0x14031ce0d..0x14031ce22.
+pub fn score_multi(kernel: Version, pixels: u64, elapsed_ms: f64) -> f64 {
+    match kernel {
+        Version::V17 => score_single(kernel, pixels, elapsed_ms),
+        Version::V19 => {
+            if elapsed_ms <= 0.0 {
+                return 0.0;
+            }
+            let rate = (pixels as f64 / elapsed_ms).trunc();
+            ((rate as f32) / 10.0) as f64
+        }
+    }
 }
 
 /// Full-scale value of CPU-Z's score bars, per benchmark version.
 ///
 /// Its bar position is `score * 100 / full_scale`, with the divisor held in the
-/// dialog at offset 492 and set from the benchmark version — 9216 for version
-/// 17, 12288 for version 19. The bars are therefore an absolute scale, not a
-/// comparison between the two runs on screen, which is why a typical score
-/// fills only part of one and both bars never sit at full together.
-pub const BAR_FULL_SCALE_V17: f64 = 9216.0;
-pub const BAR_FULL_SCALE_V19: f64 = 12288.0;
+/// dialog at offset 492 (`0x1ec`) and written immediately after the version is
+/// selected: `cpuz_x64.exe` at 0x14034b84d stores `0x463b8000` for version 19,
+/// and at 0x14034b86b — directly after `mov edx, 0x17016400` — stores
+/// `0x460ca000` for version 17. Those decode to 12000 and 9000.
+///
+/// They are round decimal numbers rather than the round binary ones they were
+/// first read as. The bars are an absolute scale, not a comparison between the
+/// two runs on screen, which is why a typical score fills only part of one and
+/// both bars never sit at full together.
+pub const BAR_FULL_SCALE_V17: f64 = 9000.0;
+pub const BAR_FULL_SCALE_V19: f64 = 12000.0;
 
 /// Which CPU-Z benchmark a run measures.
 ///
@@ -462,11 +506,45 @@ mod tests {
     }
 
     #[test]
-    fn the_score_is_work_per_millisecond_over_ten() {
-        // CPU-Z's own formula, so the arithmetic is worth pinning.
-        assert_eq!(score(1_000_000, 100.0), 1000.0);
-        assert_eq!(score(0, 100.0), 0.0);
-        assert_eq!(score(1000, 0.0), 0.0);
+    fn each_version_is_scored_with_its_own_formula() {
+        // Version 19 divides pixels per millisecond by ten. Version 17 does
+        // not divide at all — a factor of ten between the two versions'
+        // displayed numbers that has nothing to do with the machine, and the
+        // single largest reason a v19 score read low against a v17 one.
+        assert_eq!(score_single(Version::V19, 1_000_000, 100.0), 1000.0);
+        assert_eq!(score_single(Version::V17, 1_000_000, 100.0), 10000.0);
+        assert_eq!(score_multi(Version::V19, 1_000_000, 100.0), 1000.0);
+        assert_eq!(score_multi(Version::V17, 1_000_000, 100.0), 10000.0);
+
+        for v in [Version::V17, Version::V19] {
+            assert_eq!(score_single(v, 0, 100.0), 0.0);
+            assert_eq!(score_single(v, 1000, 0.0), 0.0);
+            assert_eq!(score_multi(v, 0, 100.0), 0.0);
+            assert_eq!(score_multi(v, 1000, 0.0), 0.0);
+            // Under a millisecond of elapsed time truncates to zero, which
+            // CPU-Z's integer millisecond divide would too.
+            assert_eq!(score_single(v, 1000, 0.5), 0.0);
+        }
+
+        // CPU-Z truncates the elapsed milliseconds before dividing, so a
+        // fractional millisecond does not move the score.
+        assert_eq!(
+            score_single(Version::V19, 1_000_000, 100.9),
+            score_single(Version::V19, 1_000_000, 100.0)
+        );
+    }
+
+    #[test]
+    fn the_bar_scales_are_the_ones_the_binary_writes() {
+        // Read out of cpuz_x64.exe, not chosen: 0x14034b84d stores 0x463b8000
+        // for version 19 and 0x14034b86b stores 0x460ca000 for version 17,
+        // both into the dialog field at offset 0x1ec. These were first taken
+        // as 12288 and 9216 — plausible, round in binary, and wrong, which is
+        // exactly the kind of value this project is not allowed to guess.
+        assert_eq!(f32::from_bits(0x463b_8000) as f64, BAR_FULL_SCALE_V19);
+        assert_eq!(f32::from_bits(0x460c_a000) as f64, BAR_FULL_SCALE_V17);
+        assert_eq!(BAR_FULL_SCALE_V19, 12000.0);
+        assert_eq!(BAR_FULL_SCALE_V17, 9000.0);
     }
 
     #[test]

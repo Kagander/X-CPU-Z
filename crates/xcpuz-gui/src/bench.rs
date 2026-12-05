@@ -604,6 +604,9 @@ impl Bench {
         let flag = Arc::clone(&stop);
         let cancel = Arc::clone(&stop);
         let threads = self.threads;
+        // Captured at the click: changing the selector mid-run would otherwise
+        // score the rest of the run as a workload it never ran.
+        let kernel = self.kernel;
         let ctx = ctx.clone();
 
         let spawned = std::thread::Builder::new()
@@ -618,7 +621,7 @@ impl Bench {
                 };
                 match kind {
                     Kind::Bench => {
-                        let r = bench::run(threads, bench::PHASE, &stop, &mut on_progress);
+                        let r = bench::run(kernel, threads, bench::PHASE, &stop, &mut on_progress);
                         // A cancelled run has done part of each phase, so the
                         // numbers it returns are for less work than the scale
                         // assumes. They are not a result and are not kept.
@@ -630,7 +633,7 @@ impl Bench {
                         let _ = tx.send(msg);
                     }
                     Kind::Stress => {
-                        bench::stress(threads, &stop, &mut on_progress);
+                        bench::stress(kernel, threads, &stop, &mut on_progress);
                         let _ = tx.send(Msg::Ended);
                     }
                 }
