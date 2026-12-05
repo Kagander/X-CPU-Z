@@ -27,6 +27,14 @@ jobs:
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
 
+      # Nothing here ran the tests, so a tag could — and once did — publish a
+      # build whose CI had already failed. The suite is seconds against a
+      # multi-minute build, and it runs on the same runner as the artifact it
+      # is vouching for, which is the only place a platform-specific failure
+      # shows up at all.
+      - name: Test before building anything
+        run: cargo test --workspace --all-targets
+
       # One download that runs on both Apple Silicon and Intel. The two slices
       # are built separately and joined with lipo; there is no single target
       # that produces a fat binary.
@@ -108,6 +116,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+
+      # Only the x64 leg can run the suite: the arm64 one is a cross-compile
+      # and its tests cannot execute on this runner. x64 is where the gradient
+      # table divergence showed up, so this is the leg that matters.
+      - name: Test before building anything
+        if: matrix.label == 'x64'
+        run: cargo test --workspace --all-targets
 
       # The arm64 build is a cross-compile from the x64 runner. MSVC ships the
       # arm64 linker, so no extra toolchain is needed.

@@ -325,6 +325,35 @@ pub fn grad_table_for_test() -> &'static [f32; TABLE_LEN] {
 mod tests {
     use super::*;
 
+    /// FNV-1a over the committed table, so a change to it has to be deliberate.
+    ///
+    /// These bytes are the one part of the kernel that cannot be re-derived on
+    /// the machine running the tests: they came from CPU-Z's own `sinf` through
+    /// the recompiler. Regenerating them from this host's libm would look
+    /// harmless and would silently change every gradient, which is exactly what
+    /// happened before they were carried. Pin them.
+    fn digest(raw: &[u8]) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for &b in raw {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h
+    }
+
+    #[test]
+    fn the_committed_table_is_the_one_that_was_captured() {
+        // Version 17 stores raw sine and scrambles at lookup, so a
+        // regenerated table drifts by an ulp here and 0.003 per gradient.
+        assert_eq!(TABLE_BYTES.len(), 4096 * 4);
+        assert_eq!(
+            digest(TABLE_BYTES),
+            0xf578_ead0_c775_5982,
+            "the gradient table changed; it must only ever come from CPU-Z's \
+             own sinf, not from this host's"
+        );
+    }
+
     /// Coordinates and results captured from CPU-Z's own version 17 simplex
     /// (0x140005520) running natively through the recompiler, as raw bits so
     /// nothing is lost to decimal formatting. The full capture was 20000

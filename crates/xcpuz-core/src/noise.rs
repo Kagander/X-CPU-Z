@@ -487,6 +487,35 @@ pub fn grad_table_for_test() -> &'static [f32; GRAD_LEN] {
 mod tests {
     use super::*;
 
+    /// FNV-1a over the committed table, so a change to it has to be deliberate.
+    ///
+    /// These bytes are the one part of the kernel that cannot be re-derived on
+    /// the machine running the tests: they came from CPU-Z's own `sinf` through
+    /// the recompiler. Regenerating them from this host's libm would look
+    /// harmless and would silently change every gradient, which is exactly what
+    /// happened before they were carried. Pin them.
+    fn digest(raw: &[u8]) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for &b in raw {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h
+    }
+
+    #[test]
+    fn the_committed_table_is_the_one_that_was_captured() {
+        // Version 19 folds the hash multiplier into every entry, so a
+        // regenerated table is not a near miss - it is a different field.
+        assert_eq!(TABLE_BYTES.len(), 4096 * 4);
+        assert_eq!(
+            digest(TABLE_BYTES),
+            0xb3ff_0406_de2e_974a,
+            "the gradient table changed; it must only ever come from CPU-Z's \
+             own sinf, not from this host's"
+        );
+    }
+
     #[test]
     fn the_gradient_table_is_deterministic_and_bounded() {
         let t = grad_table();

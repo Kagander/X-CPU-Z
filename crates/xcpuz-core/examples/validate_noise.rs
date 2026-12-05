@@ -4,12 +4,15 @@
 //! through a static recompilation, so this compares the port with the original
 //! rather than with a second opinion about the original.
 //!
-//! The gradient table is injected from the same capture rather than generated
-//! here. `fract(sin(x) * 43758.5453)` amplifies any difference in `sinf`'s
-//! last bits into a different fraction, so the table this build produces is
-//! not bit-identical to CPU-Z's. That cannot affect a score, because the table
-//! is indexed by coordinate and its contents change no operation count, but it
-//! would stop the arithmetic below being comparable.
+//! The captured gradient table is now the first thing checked, not something
+//! injected to paper over a difference. `fract(sin(x) * 43758.5453)` amplifies
+//! any difference in `sinf`'s last bits into a different fraction, so a table
+//! built from the host's libm is not CPU-Z's. This example used to inject the
+//! capture and call that harmless on the grounds that a table cannot change an
+//! operation count, which is true of the score and false of everything else:
+//! the port rendered a different field from the original for months, and this
+//! was the check that should have said so. The table ships as data now, and
+//! the capture is compared against it.
 //!
 //! The tolerance differs per stage, and is derived rather than tuned:
 //!
@@ -32,7 +35,8 @@ use xcpuz_core::noise;
 
 const USAGE: &str = "usage: validate_noise <gradient-table.bin> <reference-output.txt>
 
-  gradient-table.bin     4096 little-endian f32, CPU-Z's gradient table
+  gradient-table.bin     4096 little-endian f32, CPU-Z's gradient table.
+                         Checked against the one this build carries.
   reference-output.txt   lines of: <kind> <x> <y> <expected>
                          where kind is simplex, field_a or field_b";
 
@@ -69,10 +73,34 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut table = [0.0f32; 4096];
-    for (i, slot) in table.iter_mut().enumerate() {
+    let mut captured = [0.0f32; 4096];
+    for (i, slot) in captured.iter_mut().enumerate() {
         *slot = f32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap());
     }
+
+    // The table the build actually uses, against the one CPU-Z actually has.
+    // This is the check whose absence let a table with 2920 wrong entries ship.
+    let table = *noise::grad_table_for_test();
+    let wrong: Vec<usize> = (0..4096)
+        .filter(|&i| table[i].to_bits() != captured[i].to_bits())
+        .collect();
+    if !wrong.is_empty() {
+        let worst = wrong
+            .iter()
+            .map(|&i| (table[i] - captured[i]).abs())
+            .fold(0.0f32, f32::max);
+        eprintln!(
+            "gradient table: {} of 4096 entries differ from the capture, worst {worst}",
+            wrong.len()
+        );
+        eprintln!(
+            "  first at {}: carried {}, captured {}",
+            wrong[0], table[wrong[0]], captured[wrong[0]]
+        );
+        eprintln!("  the committed table must be CPU-Z's own; see assets/grad-v19.bin");
+        return ExitCode::FAILURE;
+    }
+    println!("gradient table: 4096 entries, bit-identical to the capture");
 
     let text = match fs::read_to_string(ref_path) {
         Ok(t) => t,
