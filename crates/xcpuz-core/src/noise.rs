@@ -254,26 +254,54 @@ fn saturate(v: f32) -> f32 {
 /// caller consumes them so the computation cannot be optimised away, and no
 /// framebuffer has to exist for a benchmark nobody looks at.
 #[inline]
-pub fn pixel(table: &[f32; GRAD_LEN], x: i32, y: i32) -> (f32, f32, f32) {
+/// One pixel, as BGRA.
+///
+/// The composite is the one recovered byte-for-byte from version 17's row
+/// kernel in [`crate::noise_v17`]: each channel is `saturate(shade + k) * sum`
+/// over `(1 - sum) * k2`, scaled to a byte, with an opaque alpha. Version 19's
+/// row kernel at 0x14031ba20 is the same loop reading the same constant pool
+/// — 0.1, 0.2, 0.3, 0.4, 0.6, 0.9 and 255 at 0x14043ac58..0x14043ac6c — so the
+/// arithmetic is shared.
+///
+/// Unlike version 17's, this one is not independently captured: version 19's
+/// kernel reaches its table through a global its constructor fills, and the
+/// constructor does not survive being called in isolation under the
+/// recompiler. The composite is therefore carried across from the version that
+/// was captured rather than read from this one.
+pub fn pixel(table: &[f32; GRAD_LEN], x: i32, y: i32) -> [u8; 4] {
     let a = field_a(table, x, y);
     let b = field_b(table, x, y);
     let shade = saturate(b * 0.6 + 0.5);
     let sum = saturate(b + a);
-    (sum, shade, shade * 0.9)
+    let inv = 1.0 - sum;
+    let channel = |fg: f32, bg: f32| ((saturate(fg) * sum + inv * bg) * 255.0) as i32 as u8;
+    [
+        channel(shade + 0.1, 0.2),
+        channel(shade + 0.2, 0.4),
+        channel(shade * 0.9 + 0.3, 0.6),
+        0xff,
+    ]
 }
 
 /// Render a tile and return the pixels rendered, which is the unit CPU-Z's
 /// score counts.
 pub fn render_tile(x0: i32, y0: i32, w: i32, h: i32) -> u64 {
     let table = grad_table();
-    let mut sink = 0.0f32;
-    for y in y0..y0 + h {
-        for x in x0..x0 + w {
-            let (r, g, b) = pixel(table, x, y);
-            sink += r + g + b;
-        }
+    thread_local! {
+        static FRAME: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     }
-    std::hint::black_box(sink);
+    FRAME.with(|f| {
+        let mut buf = f.borrow_mut();
+        buf.resize((w as usize) * (h as usize) * 4, 0);
+        let mut at = 0usize;
+        for y in y0..y0 + h {
+            for x in x0..x0 + w {
+                buf[at..at + 4].copy_from_slice(&pixel(table, x, y));
+                at += 4;
+            }
+        }
+        std::hint::black_box(&buf[..]);
+    });
     (w as u64) * (h as u64)
 }
 
@@ -484,19 +512,27 @@ mod tests {
     }
 
     #[test]
-    fn pixels_are_clamped_to_the_unit_range() {
+    fn a_pixel_is_an_opaque_composite_over_the_background() {
+        // Every channel is a saturated foreground over a background term, so
+        // nothing can leave the byte range, and alpha is the literal 0xff the
+        // row kernel stores at 0x140005e48.
         let t = grad_table();
+        let mut seen_background = false;
         for y in 0..24 {
             for x in 0..24 {
-                let (r, g, b) = pixel(t, x * 7, y * 11);
-                for (name, c) in [("r", r), ("g", g), ("b", b)] {
-                    assert!(
-                        (0.0..=1.0).contains(&c),
-                        "channel {name} out of range at ({x}, {y}): {c}"
-                    );
+                let px = pixel(t, x * 7, y * 11);
+                assert_eq!(px[3], 0xff, "alpha at ({x}, {y})");
+                // Where the fields do not cover, the three background terms
+                // show through at 0.2, 0.4 and 0.6 of full scale.
+                if px[..3] == [0x33, 0x66, 0x99] {
+                    seen_background = true;
                 }
             }
         }
+        assert!(
+            seen_background,
+            "no uncovered pixel in the sample; the background terms are untested"
+        );
     }
 
     #[test]

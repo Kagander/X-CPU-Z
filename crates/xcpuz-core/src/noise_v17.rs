@@ -249,27 +249,56 @@ fn saturate(v: f32) -> f32 {
     v.clamp(0.0, 1.0)
 }
 
-/// One pixel of the frame, in the same shape version 19's is built.
-pub fn pixel(table: &[f32; TABLE_LEN], x: i32, y: i32) -> (f32, f32, f32) {
+/// One pixel, as BGRA, exactly as the row kernel at 0x140005c80 writes it.
+///
+/// The two fields are composited over a flat background by the coverage the
+/// first one gives: each channel is `saturate(shade + k1) * sum` over
+/// `(1 - sum) * k2`, scaled to a byte. The constants come from the pool the
+/// row kernel loads into xmm9..xmm15 on entry — 0.1, 0.2, 0.3, 0.4, 0.6, 0.9
+/// and 255 — and alpha is stored as a literal 0xff at 0x140005e48.
+///
+/// This is part of the measurement, not decoration: it is work CPU-Z does for
+/// every pixel it counts, and leaving it out would score a lighter workload
+/// than the one being compared against.
+pub fn pixel(table: &[f32; TABLE_LEN], x: i32, y: i32) -> [u8; 4] {
     let a = field_a(table, x, y);
     let b = field_b(table, x, y);
     let shade = saturate(b * 0.6 + 0.5);
     let sum = saturate(b + a);
-    (sum, shade, shade * 0.9)
+    let inv = 1.0 - sum;
+    let channel = |fg: f32, bg: f32| ((saturate(fg) * sum + inv * bg) * 255.0) as i32 as u8;
+    [
+        channel(shade + 0.1, 0.2),
+        channel(shade + 0.2, 0.4),
+        channel(shade * 0.9 + 0.3, 0.6),
+        0xff,
+    ]
 }
 
-/// Render a tile and return the pixels rendered, which is the unit the score
-/// counts.
+/// Render a tile into a frame buffer and return the pixels rendered, which is
+/// the unit the score counts.
+///
+/// The buffer is written for the same reason the composite is computed: CPU-Z
+/// stores four bytes per pixel into a 4 MiB frame, and a port that only
+/// accumulated a float would be measuring less work than the thing it is
+/// compared against.
 pub fn render_tile(x0: i32, y0: i32, w: i32, h: i32) -> u64 {
     let table = grad_table();
-    let mut sink = 0.0f32;
-    for y in y0..y0 + h {
-        for x in x0..x0 + w {
-            let (r, g, b) = pixel(table, x, y);
-            sink += r + g + b;
-        }
+    thread_local! {
+        static FRAME: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     }
-    std::hint::black_box(sink);
+    FRAME.with(|f| {
+        let mut buf = f.borrow_mut();
+        buf.resize((w as usize) * (h as usize) * 4, 0);
+        let mut at = 0usize;
+        for y in y0..y0 + h {
+            for x in x0..x0 + w {
+                buf[at..at + 4].copy_from_slice(&pixel(table, x, y));
+                at += 4;
+            }
+        }
+        std::hint::black_box(&buf[..]);
+    });
     (w as u64) * (h as u64)
 }
 
@@ -379,6 +408,44 @@ mod tests {
         assert!(gx <= 1.0);
         // At the origin every term is zero, so both components are exactly -1.
         assert_eq!(grad(t, 0.0, 0.0), (-1.0, -1.0));
+    }
+
+    /// Bytes the row kernel at 0x140005c80 wrote, captured from the original.
+    /// At these coordinates the two fields sum below zero, so coverage is nil
+    /// and every pixel falls back to the flat background - which is what pins
+    /// the three background constants.
+    #[test]
+    fn a_pixel_is_byte_identical_to_cpuz() {
+        let t = grad_table();
+        for x in 40..48 {
+            assert_eq!(
+                pixel(t, x, 103),
+                [0x33, 0x66, 0x99, 0xff],
+                "pixel({x}, 103)"
+            );
+        }
+        // 0.2, 0.4 and 0.6 of full scale, and an opaque alpha.
+        assert_eq!(0x33, (0.2f32 * 255.0) as u8);
+        assert_eq!(0x66, (0.4f32 * 255.0) as u8);
+        assert_eq!(0x99, (0.6f32 * 255.0) as u8);
+
+        // And where the fields do cover the background, which is what pins the
+        // foreground terms and the saturates rather than just the fallback.
+        const COVERED: &[(i32, i32, [u8; 4])] = &[
+            (300, 700, [0x89, 0xa9, 0xc6, 0xff]),
+            (301, 700, [0x7e, 0xa2, 0xc1, 0xff]),
+            (302, 700, [0x64, 0x8e, 0xb3, 0xff]),
+            (303, 700, [0x60, 0x8c, 0xb2, 0xff]),
+            (304, 700, [0x76, 0x9e, 0xbe, 0xff]),
+            (305, 700, [0x7d, 0xa3, 0xc2, 0xff]),
+            (306, 700, [0x8a, 0xad, 0xc8, 0xff]),
+            (307, 700, [0x7d, 0xa2, 0xc1, 0xff]),
+            (308, 700, [0x7a, 0xa0, 0xc0, 0xff]),
+            (309, 700, [0x6e, 0x97, 0xba, 0xff]),
+        ];
+        for &(x, y, want) in COVERED {
+            assert_eq!(pixel(t, x, y), want, "pixel({x}, {y})");
+        }
     }
 
     #[test]
