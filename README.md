@@ -143,12 +143,34 @@ then sags.
 CPU-Z's Bench tab has a version selector, and it picks a *workload* rather
 than an instruction set: version 17 and version 19 are different
 implementations, reached through different classes in the binary, and their
-scores are not comparable. This program ports **version 19** and says so in
-its own selector, so a run is always labelled with the benchmark that
-produced it and a run kept under one version is never compared against
-another. Version 17 is not ported yet; CPU-Z builds for ARM64 have been seen
-offering version 17 only, so a score from one of those has nothing here to
-compare against.
+scores are not comparable. Both are ported here and the selector offers
+both, so a run is always labelled with the benchmark that produced it and a
+run kept under one version is never compared against another. CPU-Z builds
+for ARM64 have been seen offering version 17 only, so that is the one to
+pick when comparing against those.
+
+The two differ in more than parameters. Version 17 evaluates each field
+twice, once per accumulator, where version 19 shares a single sample between
+them — 34 base-simplex evaluations per pixel against 17 — and its 7-octave
+field takes its signed term at one frequency and its absolute term at
+another. Version 17's score formula has no divide by ten where version 19's
+does, so the same throughput displays ten times larger under version 17. On
+an Apple M5 this port measures 694 single-thread under version 19 and 2378
+under version 17; neither number says anything about the other.
+
+Both kernels were checked against the original rather than transcribed from
+it. The recompiled CPU-Z in a sibling project can execute the real functions,
+so the port is compared with them bit-for-bit: version 17's simplex over
+20000 coordinates and both its fields over 4000, with no mismatches.
+
+What a port still cannot reproduce is CPU-Z's compiled speed. Its ARM64 build
+keeps the gradient hash as an out-of-line call, about 456 instructions per
+evaluation against this port's 233 with the hash inlined, so the same
+algorithm producing the same values runs at a different rate. Measured
+against a CPU-Z ARM64 run on a Snapdragon X, this port is expected to read
+roughly 1.7x high under version 17. The workload, the scoring and the phase
+length are the same; the compilation is not, and that part is not a defect to
+be fixed but a fact to be stated.
 
 The kernel is a port of CPU-Z's own benchmark workload: a 1024x1024 simplex
 noise field, rendered a tile-row at a time. It was recovered from the shipped
