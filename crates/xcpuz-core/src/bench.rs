@@ -237,12 +237,27 @@ pub fn pinning_supported() -> bool {
 /// cycles through the rows so a long run keeps covering the whole frame rather
 /// than re-rendering one band of it.
 #[inline(never)]
-fn render_unit(kernel: Version, row: u64) -> u64 {
-    let y0 = ((row % 8) as i32) * crate::noise::TILE_H;
+fn render_unit(kernel: Version, unit: u64) -> u64 {
+    // CPU-Z advances a counter once per work item and hands it to the row
+    // kernel as BOTH the x start and the y base - stored at 0x14031d107 and
+    // 0x14031d110, incremented at 0x14031d172 - so no two items ever render
+    // the same pixels.
+    //
+    // This port used to render a fixed set of eight tiles over and over for
+    // the whole phase, which measures something easier than the original: the
+    // same coordinates every time means a warm cache and a branch predictor
+    // that has seen the pattern thousands of times. The origin advances here
+    // for the same reason it does there.
+    //
+    // The wrap keeps the coordinate inside the range an f32 represents
+    // exactly. A ten-second phase gets nowhere near it, so nothing repeats
+    // within a run; it is a guard, not a cycle.
+    let origin = (unit % (1 << 20)) as i32;
+    let y0 = origin + ((unit % 8) as i32) * crate::noise::TILE_H;
     let (w, h) = (crate::noise::FRAME_W, crate::noise::TILE_H);
     match kernel {
-        Version::V19 => crate::noise::render_tile(0, y0, w, h),
-        Version::V17 => crate::noise_v17::render_tile(0, y0, w, h),
+        Version::V19 => crate::noise::render_tile(origin, y0, w, h),
+        Version::V17 => crate::noise_v17::render_tile(origin, y0, w, h),
     }
 }
 
@@ -332,7 +347,9 @@ pub fn run_phase(
                     caller: stop,
                     phase: local_stop,
                 };
-                run_for(kernel, duration, 0x1234_5678 ^ (i as u64), &stop, &total);
+                // Each worker starts a frame apart so two of them never render
+                // the same pixels either.
+                run_for(kernel, duration, (i as u64) * 8, &stop, &total);
             })
         })
         .collect();
