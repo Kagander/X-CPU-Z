@@ -1,6 +1,6 @@
 [package]
 name = "xcpuz-gui"
-description = "Native cross-platform GUI for xcpuz"
+description = "Cross-platform CPU-Z for macOS, Linux and Windows on x86-64 and arm64 — GUI"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

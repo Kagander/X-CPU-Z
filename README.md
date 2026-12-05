@@ -2,9 +2,7 @@
 
 [![CI](https://github.com/Kagander/X-CPU-Z/actions/workflows/ci.yml/badge.svg)](https://github.com/Kagander/X-CPU-Z/actions/workflows/ci.yml)
 
-A cross-platform CPU-Z: native CPU, cache, mainboard, memory and GPU detection
-for macOS, Linux and Windows, on x86-64 and arm64, with a native GUI laid out
-from CPU-Z's own dialog templates.
+Cross-platform CPU-Z for macOS, Linux and Windows on x86-64 and arm64.
 
 ![The CPU tab](docs/cpu-tab.png)
 

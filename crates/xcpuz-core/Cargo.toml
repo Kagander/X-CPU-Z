@@ -1,6 +1,6 @@
 [package]
 name = "xcpuz-core"
-description = "Cross-platform CPU, mainboard, memory and GPU detection"
+description = "Cross-platform CPU-Z for macOS, Linux and Windows on x86-64 and arm64 — detection engine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
