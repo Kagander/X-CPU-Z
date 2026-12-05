@@ -238,26 +238,27 @@ pub fn pinning_supported() -> bool {
 /// than re-rendering one band of it.
 #[inline(never)]
 fn render_unit(kernel: Version, unit: u64) -> u64 {
-    // CPU-Z advances a counter once per work item and hands it to the row
-    // kernel as BOTH the x start and the y base - stored at 0x14031d107 and
-    // 0x14031d110, incremented at 0x14031d172 - so no two items ever render
-    // the same pixels.
+    // CPU-Z walks a row index across the frame and advances a separate origin
+    // counter only when that index wraps - `inc r15d` at 0x14031d172 for
+    // version 17, `inc r14d` at 0x14031c080 for version 19, each guarded by
+    // the wrap test immediately above it. The origin is handed to the row
+    // kernel as both the x start and the y base, so a frame is rendered once
+    // and the next frame is taken one unit along in both axes.
     //
-    // This port used to render a fixed set of eight tiles over and over for
-    // the whole phase, which measures something easier than the original: the
-    // same coordinates every time means a warm cache and a branch predictor
-    // that has seen the pattern thousands of times. The origin advances here
-    // for the same reason it does there.
-    //
-    // The wrap keeps the coordinate inside the range an f32 represents
-    // exactly. A ten-second phase gets nowhere near it, so nothing repeats
-    // within a run; it is a guard, not a cycle.
-    let origin = (unit % (1 << 20)) as i32;
-    let y0 = origin + ((unit % 8) as i32) * crate::noise::TILE_H;
-    let (w, h) = (crate::noise::FRAME_W, crate::noise::TILE_H);
+    // Getting this wrong in either direction changes what is measured. Holding
+    // the origin fixed renders the same pixels over and over, which is easier
+    // than the original. Advancing it every item renders a frame that is
+    // sheared rather than shifted, which is not what the original draws.
+    let per_frame = kernel.items_per_frame();
+    let index = (unit % per_frame) as i32;
+    // Wrapped only to stay inside the range an f32 holds exactly; a ten-second
+    // phase gets nowhere near it.
+    let origin = ((unit / per_frame) % (1 << 20)) as i32;
+    let rows = kernel.rows_per_item();
+    let y0 = origin + index * rows;
     match kernel {
-        Version::V19 => crate::noise::render_tile(origin, y0, w, h),
-        Version::V17 => crate::noise_v17::render_tile(origin, y0, w, h),
+        Version::V19 => crate::noise::render_tile(origin, y0, crate::noise::FRAME_W, rows),
+        Version::V17 => crate::noise_v17::render_tile(origin, y0, crate::noise::FRAME_W, rows),
     }
 }
 
@@ -349,7 +350,13 @@ pub fn run_phase(
                 };
                 // Each worker starts a frame apart so two of them never render
                 // the same pixels either.
-                run_for(kernel, duration, (i as u64) * 8, &stop, &total);
+                run_for(
+                    kernel,
+                    duration,
+                    (i as u64) * kernel.items_per_frame(),
+                    &stop,
+                    &total,
+                );
             })
         })
         .collect();
@@ -537,6 +544,54 @@ mod tests {
         }
         // Whatever the platform, asking twice gives the same answer.
         assert_eq!(p, pin_worker(0));
+    }
+
+    #[test]
+    fn each_version_dispatches_the_work_item_cpuz_dispatches() {
+        // Version 17 queues one row at a time, version 19 an eighth of the
+        // frame. Same pixels either way, but the dispatch rate differs by a
+        // factor of 128 and that is part of what is being measured.
+        assert_eq!(Version::V17.rows_per_item(), 1);
+        assert_eq!(Version::V19.rows_per_item(), crate::noise::FRAME_H / 8);
+        assert_eq!(Version::V17.items_per_frame(), 1024);
+        assert_eq!(Version::V19.items_per_frame(), 8);
+
+        // Every version covers the whole frame and no more.
+        for v in [Version::V17, Version::V19] {
+            assert_eq!(
+                v.items_per_frame() * v.rows_per_item() as u64,
+                crate::noise::FRAME_H as u64
+            );
+        }
+    }
+
+    #[test]
+    fn the_origin_advances_once_a_frame_not_once_an_item() {
+        // CPU-Z only bumps its origin counter when the row index wraps. A
+        // frame therefore renders at one origin throughout; the next frame is
+        // taken one unit along. Advancing per item would shear the frame, and
+        // never advancing would re-render the same pixels for ten seconds.
+        let rows = |v: Version, unit: u64| {
+            let per_frame = v.items_per_frame();
+            let origin = (unit / per_frame) as i32;
+            (
+                origin,
+                origin + (unit % per_frame) as i32 * v.rows_per_item(),
+            )
+        };
+
+        // Across one frame of version 17 the origin holds and y walks.
+        assert_eq!(rows(Version::V17, 0), (0, 0));
+        assert_eq!(rows(Version::V17, 1), (0, 1));
+        assert_eq!(rows(Version::V17, 1023), (0, 1023));
+        // The next item starts the next frame, one along in both axes.
+        assert_eq!(rows(Version::V17, 1024), (1, 1));
+
+        // Version 19 does the same eight items at a time.
+        assert_eq!(rows(Version::V19, 0), (0, 0));
+        assert_eq!(rows(Version::V19, 1), (0, 128));
+        assert_eq!(rows(Version::V19, 7), (0, 896));
+        assert_eq!(rows(Version::V19, 8), (1, 1));
     }
 
     #[test]

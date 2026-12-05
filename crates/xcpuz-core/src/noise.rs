@@ -430,6 +430,24 @@ impl Version {
         }
     }
 
+    /// Rows of the frame one work item renders.
+    ///
+    /// Version 17 dispatches a single row at a time: its row index steps by
+    /// one and wraps at the frame height (0x14031d15a..0x14031d168). Version
+    /// 19 shifts the height right by three and dispatches that many rows
+    /// (0x14031bd86), so eight items cover a frame.
+    pub fn rows_per_item(self) -> i32 {
+        match self {
+            Version::V17 => 1,
+            Version::V19 => FRAME_H / 8,
+        }
+    }
+
+    /// Work items in one frame.
+    pub fn items_per_frame(self) -> u64 {
+        (FRAME_H / self.rows_per_item()) as u64
+    }
+
     /// Identifies the workload in a stored run.
     ///
     /// Version 19 keeps the string earlier builds wrote, so runs kept before
