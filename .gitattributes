@@ -6,6 +6,8 @@
 # Generated, and meaningless as a text diff.
 assets/icon-64.rgba binary
 assets/icon.ico     binary
+assets/grad-v17.bin binary
+assets/grad-v19.bin binary
 dist/xcpuz.icns     binary
 docs/*.png          binary
 

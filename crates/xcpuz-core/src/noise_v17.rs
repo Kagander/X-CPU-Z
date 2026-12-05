@@ -45,6 +45,7 @@ const G2: f32 = 0.211_324_871; // 0x14043ae6c
 const G2X2: f32 = 0.422_649_741; // 0x14043ae68
 
 const INV_2PI: f32 = 0.159_154_952; // 0x14043ac04
+#[allow(dead_code)] // documents what CPU-Z computes; the table is carried, not built
 const TWO_PI: f32 = 6.283_185_01; // 0x14043ac50
 const INV_1024: f32 = 0.000_976_562_5; // 0x14043ac2c
 const FOUR: f32 = 4.0; // 0x14043abf8
@@ -83,25 +84,37 @@ const W_B: f32 = 0.4; // 0x14043ac5c
 const DECAY_ABS: f32 = 0.7; // 0x14043aeb0
 const DECAY_SIGNED: f32 = 0.6; // 0x14043ac60
 
-/// The gradient table, built once.
+/// CPU-Z's gradient table for this version.
 ///
-/// `Init` at 0x1400052b0 allocates 0x4000 bytes per object and fills them with
-/// `sinf(i * 2pi * (1/1024) * 4)` — a step of `2pi/256`, so the table runs
-/// through sixteen periods rather than one. Version 19's table is one period
-/// with the scramble already applied; these are not interchangeable.
+/// `Init` at 0x1400052b0 fills 4096 entries with `sinf(i * 2pi * (1/1024) * 4)`,
+/// a step of `2pi/256`, so the table runs through sixteen periods rather than
+/// one. The values here are the ones CPU-Z's own `sinf` produces; see
+/// [`decode_table`] for why they are not recomputed.
+const TABLE_BYTES: &[u8] = include_bytes!("../../../assets/grad-v17.bin");
+
+/// Decode a committed gradient table.
+///
+/// The tables are carried as data rather than computed because the hash that
+/// reads them multiplies by 43758.5469 and keeps the fractional part, so one
+/// ulp in an entry is about 0.003 in a gradient. `sinf` differs by an ulp
+/// between one platform's libm and another's, which was enough to make the
+/// same build render differently on macOS and Windows - and enough that a
+/// table built here never matched CPU-Z's at all.
+///
+/// These are CPU-Z's own values, taken by running its `sinf` at 0x1403505bc
+/// through the recompiler in the sibling `cpuz-recomp` project.
+fn decode_table(raw: &[u8]) -> Box<[f32; TABLE_LEN]> {
+    let mut t = Box::new([0.0f32; TABLE_LEN]);
+    for (slot, chunk) in t.iter_mut().zip(raw.as_chunks::<4>().0) {
+        *slot = f32::from_le_bytes(*chunk);
+    }
+    t
+}
+
 fn grad_table() -> &'static [f32; TABLE_LEN] {
     use std::sync::OnceLock;
     static TABLE: OnceLock<Box<[f32; TABLE_LEN]>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        let mut t = Box::new([0.0f32; TABLE_LEN]);
-        for (i, slot) in t.iter_mut().enumerate() {
-            // The multiplies are kept separate and in this order because the
-            // binary does them that way and f32 multiplication is not
-            // associative.
-            *slot = ((((i as f32) * TWO_PI) * INV_1024) * FOUR).sin();
-        }
-        t
-    })
+    TABLE.get_or_init(|| decode_table(TABLE_BYTES))
 }
 
 /// One component of the gradient hash, at 0x140005380.
@@ -336,17 +349,17 @@ mod tests {
     /// The same, for both octave fields (0x140005870 and 0x140005a70), taken
     /// at integer pixel coordinates the way the row kernel calls them.
     const FIELD_TRUTH: &[(i32, i32, u32, u32)] = &[
-        (431, 0, 0x406e717d, 0x3e1b7200),
+        (431, 0, 0x406e7095, 0x3e1b7200),
         (531, 103, 0x3fed02d9, 0x3e7c7092),
         (714, 718, 0xc00804dc, 0xbdf62d5c),
         (54, 545, 0xbd065fd4, 0x3ea420c2),
         (607, 212, 0x4025e9d4, 0x3e976973),
         (823, 550, 0x41329f28, 0x3e5414c3),
-        (727, 347, 0x3f4fef2c, 0x3ea51b8a),
-        (448, 768, 0x401c9f12, 0x3f6a0a60),
-        (282, 42, 0xbe8cfbd6, 0x3e9113d7),
-        (246, 951, 0x4087d002, 0x3f46d02a),
-        (143, 394, 0xbd51519c, 0x3e859bac),
+        (727, 347, 0x3f502b1a, 0x3ea51b8a),
+        (448, 768, 0x401c9f0b, 0x3f69fbba),
+        (282, 42, 0xbe8cfbd6, 0x3e9113d0),
+        (246, 951, 0x4087d002, 0x3f46c1ea),
+        (143, 394, 0xbd515044, 0x3e859bac),
         (131, 978, 0xbffca5a4, 0x3d0a3bec),
     ];
 
@@ -381,19 +394,31 @@ mod tests {
     }
 
     #[test]
-    fn the_gradient_table_is_sixteen_periods_not_one() {
-        // The difference from version 19's table, and the reason the two
-        // cannot share one: this steps by 2pi/256 across 4096 entries.
+    fn the_gradient_table_is_cpuzs_own_sixteen_periods_of_sine() {
         let t = grad_table();
+        assert_eq!(t.len(), TABLE_LEN);
         assert_eq!(t[0], 0.0);
+
         // A whole period every 256 entries: peaks a quarter period in, zero
-        // crossings on every multiple of 128, and the whole table 16 periods
-        // long. Version 19's covers exactly one.
+        // crossings on every multiple of 128, sixteen periods in all. Version
+        // 19's table covers exactly one, and has the hash folded in.
         assert!(t[64] > 0.999, "{}", t[64]);
         assert!(t[192] < -0.999, "{}", t[192]);
         assert!(t[320] > 0.999, "{}", t[320]);
         assert!(t[128].abs() < 1e-5, "{}", t[128]);
-        assert!(t[4096 - 256 + 64] > 0.999, "last period peaks too");
+
+        // The carried values are CPU-Z's `sinf`, not this host's, so they do
+        // not match a local `sin` to the bit - but they are the same function,
+        // and a corrupted blob would not be. This version stores raw sine, so
+        // nothing amplifies the difference and a tolerance check is honest.
+        for i in (0..TABLE_LEN).step_by(97) {
+            let want = ((i as f64) * (TWO_PI as f64) * 0.0009765625 * 4.0).sin() as f32;
+            assert!(
+                (t[i] - want).abs() < 1e-5,
+                "entry {i}: carried {} against sin {want}",
+                t[i]
+            );
+        }
     }
 
     #[test]

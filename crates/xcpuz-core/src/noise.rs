@@ -55,6 +55,7 @@ const GRAD_LEN: usize = 4096;
 
 /// `sin(i) * 43758.5453`, the hash from the usual GLSL noise one-liner, which
 /// CPU-Z tabulates once at startup instead of evaluating per sample.
+#[allow(dead_code)] // documents what CPU-Z computes; the table is carried, not built
 const GRAD_MAGIC: f32 = 43758.547;
 
 /// One table step in radians: `2 * pi / 4096`.
@@ -62,6 +63,7 @@ const GRAD_MAGIC: f32 = 43758.547;
 /// The table covers one full period of the sine, which is why the lookup index
 /// is `fract(d / 2pi) * 4096` — the division and the table length are two
 /// halves of one tabulated `sin`.
+#[allow(dead_code)] // documents what CPU-Z computes; the table is carried, not built
 const GRAD_STEP: f32 = 0.0015339808;
 
 /// Skew and unskew factors for the 2D simplex grid: `(sqrt(3) - 1) / 2` and
@@ -124,24 +126,31 @@ const W_FBM: [f32; 7] = [
 /// Every octave scales its sample by this before weighting.
 const AMPLITUDE: f32 = 40.0;
 
-/// The gradient table, built once.
+/// CPU-Z's gradient table for this version, as data.
 ///
-/// `OnceLock` rather than a `static mut`: CPU-Z guards the same table with a
-/// one-shot flag and builds it on whichever thread gets there first, which is
-/// a data race it gets away with because every thread computes the same bytes.
-/// There is no reason to reproduce that part.
+/// Its builder at 0x14031b4a0 takes `sinf(i * GRAD_STEP)`, multiplies by
+/// [`GRAD_MAGIC`] and keeps `frac * 2 - 1`, so the hash multiplier is baked
+/// into every entry rather than applied at lookup.
+///
+/// That is why this cannot be recomputed. One ulp of difference in `sinf`
+/// becomes a difference of up to the full output range in the stored entry,
+/// and `sinf` differs by an ulp between one platform's libm and another's.
+/// Computed here instead of carried, 2920 of these 4096 entries did not match
+/// CPU-Z's - so the port rendered a different field from the original, on
+/// every platform, and a different one again depending on the host.
+///
+/// These are CPU-Z's own values, taken by running its `sinf` at 0x1403505bc
+/// through the recompiler in the sibling `cpuz-recomp` project. The constants
+/// above are kept because they document what the original computes.
+const TABLE_BYTES: &[u8] = include_bytes!("../../../assets/grad-v19.bin");
+
 static GRAD: std::sync::OnceLock<Box<[f32; GRAD_LEN]>> = std::sync::OnceLock::new();
 
 fn grad_table() -> &'static [f32; GRAD_LEN] {
     GRAD.get_or_init(|| {
         let mut t = Box::new([0.0f32; GRAD_LEN]);
-        for (i, slot) in t.iter_mut().enumerate() {
-            let v = ((i as f32) * GRAD_STEP).sin() * GRAD_MAGIC;
-            // Truncation, not floor: the original takes `v - (float)(int)v`,
-            // which for a negative sample leaves a negative fraction, and the
-            // table keeps that asymmetry.
-            let frac = v - (v as i32) as f32;
-            *slot = frac * 2.0 - 1.0;
+        for (slot, chunk) in t.iter_mut().zip(TABLE_BYTES.as_chunks::<4>().0) {
+            *slot = f32::from_le_bytes(*chunk);
         }
         t
     })
@@ -489,14 +498,21 @@ mod tests {
             assert!(v.is_finite(), "entry {i} is {v}");
             assert!((-3.0..=1.0).contains(&v), "entry {i} out of range: {v}");
         }
-        // Rebuilding gives the same bytes.
-        let again: Vec<f32> = (0..8)
-            .map(|i| {
-                let v = ((i as f32) * GRAD_STEP).sin() * GRAD_MAGIC;
-                (v - (v as i32) as f32) * 2.0 - 1.0
-            })
-            .collect();
-        assert_eq!(&t[..8], &again[..]);
+        // Entry zero is the one the formula pins exactly on every platform:
+        // sin(0) is 0, so the scramble leaves 0 * 2 - 1.
+        let zero = ((0.0f32 * GRAD_STEP).sin() * GRAD_MAGIC).fract();
+        assert_eq!(zero, 0.0);
+        assert_eq!(t[0], -1.0);
+
+        // Past that the carried values cannot be rebuilt here, and must not
+        // be: the entries have GRAD_MAGIC folded in, so one ulp of difference
+        // in `sinf` moves an entry by up to the full output range. Rebuilding
+        // this table locally produced 2920 of 4096 entries that were not
+        // CPU-Z's. The assertion is therefore that the table varies and is
+        // bounded, not that it can be recomputed.
+        let spread =
+            t.iter().cloned().fold(f32::MIN, f32::max) - t.iter().cloned().fold(f32::MAX, f32::min);
+        assert!(spread > 1.5, "table barely varies: spread {spread}");
     }
 
     #[test]
